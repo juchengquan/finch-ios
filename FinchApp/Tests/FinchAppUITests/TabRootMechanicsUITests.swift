@@ -104,6 +104,32 @@ class TabMechanicsBase: XCTestCase {
         return condition()
     }
 
+    /// Keep a screenshot and the element tree with the result, for a failure that has to
+    /// explain itself: a retried run's logs and screenshots are gone by the time anyone looks.
+    func recordScreen(named name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "\(name): element tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+    }
+
+    /// One line for a failure message: anything modal that could be in the way.
+    func onScreenSummary() -> String {
+        var parts: [String] = []
+        let alert = app.alerts.firstMatch
+        if alert.exists {
+            let texts = alert.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+            parts.append("an alert (\(texts.joined(separator: " / ")))")
+        }
+        // Two would mean a second sheet came up over the first.
+        parts.append("\(app.buttons.matching(identifier: "Cancel").count) Cancel button(s)")
+        return parts.joined(separator: ", ")
+    }
+
     /// Reach a tab at either width: a tab bar when compact, the sidebar when regular.
     func openTab(_ name: String) {
         if !isRegular {
@@ -254,8 +280,17 @@ final class TabRootMechanicsUITests: TabMechanicsBase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 15), "the FAB did not open the Add sheet")
         XCTAssertTrue(app.buttons["Save"].exists, "Add sheet opened without its Save button")
 
+        XCTAssertTrue(waitUntil(timeout: 5) { cancel.isHittable }, "the Add sheet's Cancel can't be tapped")
         cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10), "the Add sheet would not dismiss")
+        // This failed once (2026-11-28), in a local gate run on a heavily loaded machine,
+        // and that run kept no record of the screen. It then passed 40 runs straight here
+        // (15 with every core saturated) and the 15 CI runs before, so the cause is
+        // unknown. Rather than retry the tap, which would also hide a Cancel that really
+        // does nothing, a failure now records what was on screen.
+        if !cancel.waitForNonExistence(timeout: 10) {
+            recordScreen(named: "Add sheet still up after Cancel")
+            XCTFail("the Add sheet would not dismiss. On screen: \(onScreenSummary())")
+        }
     }
 
     /// **"The FAB … does not block taps or scrolling anywhere else."** The passthrough

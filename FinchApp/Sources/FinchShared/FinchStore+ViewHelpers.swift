@@ -249,6 +249,15 @@ extension FinchStore {
         return try q.read { db in try TxExport.csv(db, ledgerId: lid, month: month) }
     }
 
+    /// Why deleting this ledger would be refused, or nil when it wouldn't. The
+    /// delete screens ask this before offering "Delete this ledger?", so a refusal
+    /// shows in place of a confirmation that would only fail. Same rule the delete
+    /// itself applies (`Ledgers.deleteRefusal`).
+    public func ledgerDeleteRefusal(_ ledgerId: String) -> I18nError? {
+        guard let q = dbQueue else { return nil }
+        return try? q.read { db in try Ledgers.deleteRefusal(db, ledgerId: ledgerId) }
+    }
+
     // MARK: - Money formatting
 
     /// ledger base → display. Returns the privacy mask when privacy mode is on
@@ -763,9 +772,9 @@ public extension FinchStore {
     /// Look up the partner of a cross-ledger half. `id` is whatever the UI holds —
     /// a `Tx.id` is a POSTING id, so it is resolved to its entry first.
     ///
-    /// Returns nil when there is no partner: not an error state but the design's
-    /// D8 case — deleting a whole ledger cascades its entries away and leaves this
-    /// side standing, still balanced and still true, just with nothing to name.
+    /// Returns nil when there is no partner. The app no longer makes such a half (a
+    /// ledger holding one refuses to be deleted, #874), but a file from an older
+    /// build can carry one: still balanced and still true, just with nothing to name.
     func interledgerPartner(of id: String) -> InterledgerPartner? {
         guard let q = dbQueue else { return nil }
         return try? q.read { db -> InterledgerPartner? in

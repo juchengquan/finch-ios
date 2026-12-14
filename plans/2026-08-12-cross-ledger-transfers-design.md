@@ -194,6 +194,11 @@ the old name. Stale, never wrong about the money.
 
 ### D8 — Deleting a ledger leaves the surviving half valid, and generic
 
+> **Superseded 2026-12-14 (#874):** a ledger that holds a half is now refused, on iOS
+> as on the web (#872). The message says how many transfers link it to other ledgers
+> and that deleting each transfer removes both halves. A half whose partner is already
+> gone (a file from before) still balances and reads generically, as below.
+
 **Decided:** allow the delete; the orphan survives and degrades its wording.
 
 `entries.ledger_id` is `ON DELETE CASCADE`, so deleting Travel removes Travel's half.
@@ -308,8 +313,8 @@ native-only), so tests carry the full weight:
   audit gate must accept it (this is the test that proves the audit clause and the
   writer agree).
 - **UI** — create from the To picker's "Other books" section; edit updates both halves;
-  delete removes both; delete the destination LEDGER and the survivor still balances,
-  reads generically, and leaves Personal's balance unchanged.
+  delete removes both; deleting the destination LEDGER is refused while it holds a
+  half (#874; this line used to expect the delete to leave a survivor).
 - **Currency** — figures render in each account's own currency, on an account whose
   currency differs from both its ledger base and the display currency.
 

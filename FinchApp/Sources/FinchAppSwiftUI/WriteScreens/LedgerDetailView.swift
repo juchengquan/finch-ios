@@ -111,7 +111,14 @@ struct LedgerDetailView: View {
                 }
             }
             Button("Edit") { editing = ledger }
-            Button("Delete", role: .destructive) { confirmingDelete = true }
+            Button("Delete", role: .destructive) {
+                // Refused, not confirmed, when transfers link it to other ledgers (#874).
+                if let refusal = store.ledgerDeleteRefusal(ledgerId) {
+                    errorMessage = i18nMessage(refusal)
+                } else {
+                    confirmingDelete = true
+                }
+            }
                 .disabled(store.ledgers.count <= 1)
                 // Anchored on the button (iOS 26 positions popouts at their source).
                 .confirmationDialog("Delete this ledger?", isPresented: $confirmingDelete, titleVisibility: .visible) {

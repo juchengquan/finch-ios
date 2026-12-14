@@ -80,11 +80,11 @@ struct LedgerListView: View {
             .swipeActions(edge: .trailing) {
                 // Not role: .destructive — see ActivityTab (fake removal
                 // animation kills the row-anchored popout).
-                Button { pendingDelete = ledger } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                Button { requestDelete(ledger) } label: { Label("Delete", systemImage: "trash") }.tint(.red)
                     .disabled(store.ledgers.count <= 1)
             }
             .contextMenu {
-                Button(role: .destructive) { pendingDelete = ledger } label: { Label("Delete", systemImage: "trash") }
+                Button(role: .destructive) { requestDelete(ledger) } label: { Label("Delete", systemImage: "trash") }
             }
         }
         .onMove(perform: move)
@@ -102,6 +102,16 @@ struct LedgerListView: View {
             }
             Text(store.displayMoney(store.netWorth(forLedger: ledger.id), forLedger: ledger.id))
                 .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    /// A ledger linked to others by transfers can't be deleted (#874): say so
+    /// instead of asking to confirm a delete that would only be refused.
+    private func requestDelete(_ ledger: Ledger) {
+        if let refusal = store.ledgerDeleteRefusal(ledger.id) {
+            errorMessage = i18nMessage(refusal)
+        } else {
+            pendingDelete = ledger
         }
     }
 

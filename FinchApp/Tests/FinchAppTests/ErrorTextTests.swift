@@ -29,6 +29,22 @@ final class ErrorTextTests: XCTestCase {
         XCTAssertFalse(s.contains("发布"), s)
     }
 
+    /// The ledger-delete refusal (#874) names the ledger and the transfer count in zh,
+    /// as the English does. One template serves every count, so it says 相关转账
+    /// ("the transfers concerned"), which reads right for one transfer as for
+    /// several; 这些转账 ("these transfers") read wrong at a count of 1.
+    func test_zh_ledgerDeleteRefusal_namesTheLedgerAndCount() {
+        for count in ["1", "2"] {
+            let e = I18nError("error.ledger.hasInterledgerTransfers", ["name": "Travel", "count": count],
+                              "Travel can't be deleted.")
+            let s = i18nMessage(e, zh: true)
+            XCTAssertTrue(s.contains("Travel") && s.contains("有 \(count) 笔转账"), s)
+            XCTAssertTrue(s.contains("请先删除相关转账"), s)
+            XCTAssertFalse(s.contains("这些"), "plural-only wording at count \(count): \(s)")
+            XCTAssertFalse(s.contains("{"), s)
+        }
+    }
+
     func test_zh_withoutAnEntry_fallsBackToEnglish() {
         let e = I18nError("error.not.a.code", [:], "Fallback")
         XCTAssertEqual(i18nMessage(e, zh: true), "Fallback")

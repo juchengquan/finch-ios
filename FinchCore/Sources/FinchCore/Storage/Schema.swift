@@ -417,9 +417,11 @@ CREATE TABLE IF NOT EXISTS entries (
   -- Ties the two halves of ONE cross-ledger transfer: a pair of entries, one
   -- per ledger, each balanced in its own base currency (the seal trigger checks
   -- SUM(amount_base) = 0, and two ledgers do not share a base — which is why a
-  -- single entry cannot span them). NULL for everything else. Not a FK: the
-  -- partner lives in another ledger and a ledger delete CASCADEs its entries
-  -- away, which must leave this side standing rather than take it along.
+  -- single entry cannot span them). NULL for everything else. Not a FK: it is a
+  -- token the two halves share, not the partner's id. Neither half is valid
+  -- alone, so the pair goes only together: deleting the transfer removes both
+  -- halves, and a ledger holding a half refuses to be deleted (Ledgers.delete).
+  -- A half whose partner is already gone (older files) still balances on its own.
   -- iOS-only, exactly like group_id above.
   interledger_link_id TEXT,
   notes              TEXT,

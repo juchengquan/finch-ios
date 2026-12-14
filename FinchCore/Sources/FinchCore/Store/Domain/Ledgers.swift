@@ -132,6 +132,31 @@ public enum Ledgers {
         try db.execute(sql: "UPDATE ledgers SET is_default = 1, updated_at = datetime('now') WHERE id = ?", arguments: [id])
     }
 
+    /// Why this ledger can't be deleted, or nil when it can. A ledger that holds its
+    /// half of a transfer to or from another ledger is refused (#874): deleting it
+    /// would take its half and leave the other ledger's half naming a partner that
+    /// is gone. The way out is to delete each transfer, which removes both halves
+    /// (`Transactions.deleteTransaction`). The web refuses the same ledgers
+    /// (`assertLedgerDeletable` in frontend/lib/db/core/locked-entries.ts).
+    ///
+    /// Public so the delete screens can ask before offering the confirmation; the
+    /// delete itself asks again, so a screen that doesn't ask is still refused.
+    public static func deleteRefusal(_ db: Database, ledgerId: String) throws -> I18nError? {
+        // One transfer is one link id; this ledger holds one half of each.
+        let count = try Int.fetchOne(db, sql: """
+            SELECT COUNT(DISTINCT COALESCE(interledger_link_id, id)) FROM entries
+             WHERE ledger_id = ? AND (kind = 'interledger' OR interledger_link_id IS NOT NULL)
+            """, arguments: [ledgerId]) ?? 0
+        if count == 0 { return nil }
+        let name = try String.fetchOne(db, sql: "SELECT name FROM ledgers WHERE id = ?", arguments: [ledgerId]) ?? ledgerId
+        let english = count == 1
+            ? "\(name) can't be deleted: 1 transfer links it to another ledger. Delete that transfer first. "
+              + "Deleting a transfer removes it from both ledgers."
+            : "\(name) can't be deleted: \(count) transfers link it to other ledgers. Delete those transfers first. "
+              + "Deleting a transfer removes it from both ledgers."
+        return I18nError("error.ledger.hasInterledgerTransfers", ["name": name, "count": String(count)], english)
+    }
+
     static func delete(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let id: String }
         let id = try args.to(A.self).id
@@ -141,6 +166,7 @@ public enum Ledgers {
         }
         let remaining = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ledgers WHERE id != ?", arguments: [id]) ?? 0
         if remaining == 0 { throw I18nError("error.ledger.lastLedger", [:], "Cannot delete the last ledger") }
+        if let refusal = try deleteRefusal(db, ledgerId: id) { throw refusal }
 
         // Explicit child deletes (the web's order; postings/entry_tags cascade off entries).
         for sql in [

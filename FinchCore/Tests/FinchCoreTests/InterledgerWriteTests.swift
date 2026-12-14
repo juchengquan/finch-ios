@@ -155,13 +155,75 @@ final class InterledgerWriteTests: XCTestCase {
         }
     }
 
-    /// D8: deleting a whole LEDGER cascades its entries away — and must leave the
-    /// other half standing. That half is self-contained (an account leg against
-    /// "money left these books"), so its own book stays true; it simply loses the
-    /// partner it could name. The opposite of deleting one transfer, which takes
-    /// both — and the distinction is the whole point: deleting one book must never
-    /// rewrite another book's history.
-    func test_deletingTheOtherLedgerLeavesThisHalfStandingAndValid() throws {
+    /// #874: a ledger that holds half of a cross-ledger transfer is not deleted.
+    /// Deleting it would take its half and leave the other ledger's half naming a
+    /// partner that's gone. Refused from either side, and nothing in either ledger
+    /// changes.
+    func test_deletingALedgerThatHoldsAHalfIsRefusedAndChangesNothing() throws {
+        let q = try twoLedgers()
+        try create(q)
+        let before = try q.read { try Self.snapshot($0) }
+        for (id, name) in [("travel", "Travel"), ("personal", "Personal")] {
+            XCTAssertThrowsError(try Apply.apply(dbQueue: q, action: "deleteLedger", args: Args(["id": .string(id)]))) {
+                let e = $0 as? I18nError
+                XCTAssertEqual(e?.code, "error.ledger.hasInterledgerTransfers")
+                XCTAssertEqual(e?.params, ["name": name, "count": "1"])
+                XCTAssertEqual(e?.message, "\(name) can't be deleted: 1 transfer links it to another ledger. "
+                               + "Delete that transfer first. Deleting a transfer removes it from both ledgers.")
+            }
+        }
+        try q.read { db in
+            XCTAssertEqual(try Self.snapshot(db), before, "a refused delete leaves both ledgers exactly as they were")
+        }
+    }
+
+    /// The count is of transfers, not halves: the ledger holds one half of each.
+    func test_theRefusalCountsTransfers() throws {
+        let q = try twoLedgers()
+        try create(q)
+        try create(q)
+        XCTAssertThrowsError(try Apply.apply(dbQueue: q, action: "deleteLedger", args: Args(["id": .string("travel")]))) {
+            let e = $0 as? I18nError
+            XCTAssertEqual(e?.params["count"], "2")
+            XCTAssertEqual(e?.message, "Travel can't be deleted: 2 transfers link it to other ledgers. "
+                           + "Delete those transfers first. Deleting a transfer removes it from both ledgers.")
+        }
+        try q.read { db in
+            XCTAssertEqual(try Ledgers.deleteRefusal(db, ledgerId: "travel")?.params["count"], "2",
+                           "the screens ask the same question the delete does")
+        }
+    }
+
+    /// The way out the message gives works: once the transfer is deleted (both
+    /// halves go), the ledger deletes and the other ledger is back where it began.
+    func test_afterDeletingTheTransferTheLedgerDeletes() throws {
+        let q = try twoLedgers()
+        try create(q)
+        let half = try q.read { try String.fetchOne($0, sql: "SELECT id FROM entries WHERE ledger_id = 'travel' AND kind = 'interledger'") }!
+        try Apply.apply(dbQueue: q, action: "deleteInterledgerTransfer", args: Args(["id": .string(half)]))
+        try q.read { XCTAssertNil(try Ledgers.deleteRefusal($0, ledgerId: "travel")) }
+        try Apply.apply(dbQueue: q, action: "deleteLedger", args: Args(["id": .string("travel")]))
+        try q.read { db in
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ledgers WHERE id = 'travel'"), 0)
+            XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'checking'"), 12000)
+        }
+    }
+
+    /// Every entry and posting, so a refused delete can be shown to change nothing.
+    private static func snapshot(_ db: Database) throws -> [Row] {
+        try Row.fetchAll(db, sql: "SELECT * FROM entries ORDER BY id")
+            + Row.fetchAll(db, sql: "SELECT * FROM postings ORDER BY id")
+            + Row.fetchAll(db, sql: "SELECT id, current_balance FROM accounts ORDER BY id")
+            + Row.fetchAll(db, sql: "SELECT id, is_default FROM ledgers ORDER BY id")
+    }
+
+    /// A half whose partner is gone (a file from a build before #874, which let a
+    /// ledger delete take one half, or a ledger row removed outside the app) is
+    /// still sound on its own. It is an account leg against "money left these
+    /// books", so its own book stays true and the audit accepts it; it simply loses
+    /// the partner it could name. The app no longer makes one: the test removes the
+    /// ledger row directly, below `deleteLedger`'s refusal.
+    func test_aHalfWhosePartnerIsGoneStillStandsAndIsValid() throws {
         let q = try twoLedgers()
         try create(q)
         let before = try q.read { try Double.fetchOne($0, sql: "SELECT current_balance FROM accounts WHERE id = 'checking'") }
@@ -174,7 +236,7 @@ final class InterledgerWriteTests: XCTestCase {
             XCTAssertEqual(try String.fetchOne(db, sql:
                 "SELECT ledger_id FROM entries WHERE kind = 'interledger'"), "personal")
             XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'checking'"), before,
-                           "Personal's balance must not move when another book is deleted")
+                           "Personal's balance must not move when the partner goes")
             let sum = try Double.fetchOne(db, sql: """
                 SELECT ROUND(SUM(amount_base), 2) FROM postings
                  WHERE entry_id = (SELECT id FROM entries WHERE kind = 'interledger')
@@ -184,6 +246,31 @@ final class InterledgerWriteTests: XCTestCase {
         let problems = try Audit.run(on: q)
         XCTAssertTrue(problems.isEmpty,
                       "an orphaned half is a legitimate state, not corruption: \(problems)")
+        // Still a transfer this ledger holds, so it still blocks deleting Personal;
+        // deleting the row (which takes just itself) clears the way.
+        try q.read { db in
+            let refusal = try Ledgers.deleteRefusal(db, ledgerId: "personal")
+            XCTAssertEqual(refusal?.code, "error.ledger.hasInterledgerTransfers")
+            XCTAssertEqual(refusal?.params["count"], "1")
+        }
+    }
+
+    /// The refusal catches a half however it is marked, as the rule says ("any
+    /// entry with kind 'interledger' or an interledger_link_id"). A damaged or
+    /// hand-edited file can carry either mark without the other; each such row is
+    /// one transfer, counted once.
+    func test_theRefusalCatchesAHalfByEitherMark() throws {
+        let q = try twoLedgers()
+        try q.write { db in
+            for (id, kind, link) in [("kind-only", "interledger", nil), ("link-only", "expense", "link-x")] as [(String, String, String?)] {
+                try db.execute(sql: """
+                    INSERT INTO entries (id,ledger_id,date,description,kind,status,sealed,interledger_link_id,created_at,updated_at)
+                    VALUES (?,'travel','2026-08-12','damaged',?,'confirmed',0,?,datetime('now'),datetime('now'))
+                    """, arguments: [id, kind, link])
+            }
+            XCTAssertEqual(try Ledgers.deleteRefusal(db, ledgerId: "travel")?.params["count"], "2",
+                           "one for the row marked only by kind, one for the row marked only by link")
+        }
     }
 
     func test_updatingAmountsRewritesBothHalves() throws {

@@ -276,6 +276,10 @@ final class LedgerDetailVC: UIViewController {
     }
 
     private func confirmDelete(_ ledger: Ledger, from cell: UICollectionViewCell?) {
+        // Refused, not confirmed, when transfers link it to other ledgers (#874).
+        if let refusal = store.ledgerDeleteRefusal(ledger.id) {
+            presentError(i18nMessage(refusal)); return
+        }
         let sheet = UIAlertController(title: String(localized: "Delete this ledger?"),
                                       message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in

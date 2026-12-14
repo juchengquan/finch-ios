@@ -95,6 +95,7 @@ enum ErrorL10n {
         "error.entry.oneAccountLeg": "{kind}条目应正好有一条账户分录",
         "error.invalidArgs": "参数无效",
         "error.ledger.lastLedger": "无法删除最后一个账本",
+        "error.ledger.hasInterledgerTransfers": "无法删除「{name}」：有 {count} 笔转账将它与其他账本关联。请先删除相关转账，删除一笔转账会同时将它从两个账本中移除。",
         "error.notFound.budget": "未找到预算",
         "error.notFound.entry": "未找到该条目",
         "error.notImplemented": "操作尚未实现",

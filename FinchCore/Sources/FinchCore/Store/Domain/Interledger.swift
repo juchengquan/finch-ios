@@ -214,8 +214,9 @@ public enum Interledger {
 
     /// Deleting either half removes both: a surviving orphan would claim money
     /// arrived from — or vanished into — nowhere, and its book would no longer be
-    /// true. (Deleting a whole LEDGER is the opposite case and deliberately
-    /// leaves the survivor standing — see D8; it stays valid, just anonymous.)
+    /// true. For the same reason a ledger holding a half refuses to be deleted
+    /// (#874, `Ledgers.deleteRefusal`): that delete would take one half and leave
+    /// the other.
     static func delete(_ db: Database, _ args: Args) throws {
         let a = try args.to(DeleteArgs.self)
         let ids = try pair(db, a.id)

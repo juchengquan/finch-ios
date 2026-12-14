@@ -94,8 +94,9 @@ struct EditTransactionSheet: View {
     /// from anywhere, because `deleteTransaction` removes both halves.
     private var isInterledger: Bool { (liveTxn.kind ?? "") == "interledger" }
     /// Looked up once per render from the database — the partner is in another
-    /// ledger, which the store's slices deliberately do not hold. nil ⇒ its ledger
-    /// was deleted (D8), which is a legitimate state, not an error.
+    /// ledger, which the store's slices deliberately do not hold. nil ⇒ a file
+    /// from an older build, whose ledger delete took the partner (a ledger holding
+    /// a half now refuses to be deleted, #874). Still a legitimate state, not an error.
     private var interledgerPartnerInfo: InterledgerPartner? { store.interledgerPartner(of: txn.id) }
 
     /// Every card's transaction in this purchase, the tapped one included.
@@ -213,7 +214,8 @@ struct EditTransactionSheet: View {
         } header: {
             finchSectionHeader("Between ledgers")
         } footer: {
-            // D8: the partner is gone when its whole ledger was deleted. This half
+            // The partner is gone only in a file from an older build, whose ledger
+            // delete took it (a ledger holding a half now refuses, #874). This half
             // is still balanced and still true — it just has nothing left to name,
             // so say that rather than pointing at a ledger that no longer exists.
             Text(interledgerPartnerInfo == nil
@@ -549,8 +551,9 @@ struct EditTransactionSheet: View {
                 attachments = store.attachments(for: txn.id)
                 if currencyCode.isEmpty { currencyCode = accountCurrency }
                 // The other half lives in another ledger, so it is read here rather
-                // than found in the store's slices. Absent ⇒ its ledger was deleted
-                // (D8) and the field simply isn't offered.
+                // than found in the store's slices. Absent ⇒ a file from an older build,
+                // whose ledger delete took it (#874 now refuses that delete), and
+                // the field simply isn't offered.
                 if let partner = store.interledgerPartner(of: txn.id) {
                     partnerAmountText = DecimalInput.text(abs(partner.amount),
                                                           fractionDigits: Currencies.minorUnits(for: partner.currency))

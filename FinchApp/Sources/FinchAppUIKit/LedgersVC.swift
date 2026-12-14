@@ -372,6 +372,11 @@ final class LedgersVC: UIViewController {
     }
 
     private func confirmDelete(_ ledger: Ledger) {
+        // A ledger linked to others by transfers can't be deleted (#874): say so
+        // instead of asking to confirm a delete that would only be refused.
+        if let refusal = store.ledgerDeleteRefusal(ledger.id) {
+            presentError(i18nMessage(refusal)); return
+        }
         // A centred alert, not a row-anchored dialog — the SwiftUI screen notes that a
         // row-anchored popout dies with the row when the swipe collapses.
         let alert = UIAlertController(

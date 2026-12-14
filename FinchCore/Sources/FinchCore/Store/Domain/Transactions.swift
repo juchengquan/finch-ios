@@ -434,8 +434,10 @@ public enum Transactions {
         // claim money arrived from — or vanished into — nowhere, and its book
         // would stop being true. Guard it HERE, at the chokepoint, so that every
         // delete path (swipe, context menu, edit sheet, bulk bar) is safe rather
-        // than each one remembering. Note the contrast with a grid's rows two
-        // lines down: those ARE independently valid, so they survive on purpose.
+        // than each one remembering. The same rule makes `Ledgers.delete` refuse a
+        // ledger that holds a half: that delete would take one half and leave the
+        // other. Note the contrast with a grid's rows two lines down: those ARE
+        // independently valid, so they survive on purpose.
         if let link = try String.fetchOne(db, sql:
             "SELECT interledger_link_id FROM entries WHERE id = ?", arguments: [ref.entryId]) {
             for half in try String.fetchAll(db, sql:

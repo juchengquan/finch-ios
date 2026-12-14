@@ -20,7 +20,7 @@ extension Projection {
     /// default ledger now travels as `Ledger.isDefault` instead of as position 0.
     ///
     /// Divergence from the web oracle is intentional and of the same class as
-    /// `setBudgetOrder`: a native-first ordering key the frozen web UI ignores. No
+    /// `setBudgetOrder`: a native-first ordering key the web UI ignores. No
     /// parity gate covers this ORDER BY (`WriteParityTests` snapshots the ledgers
     /// TABLE by id).
     public static func ledgers(dbQueue: DatabaseQueue) throws -> [Ledger] {

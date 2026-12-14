@@ -31,7 +31,7 @@ public struct Ledger: Identifiable, Equatable, Sendable, Codable {
 ///
 /// Native-first, exactly like `setBudgetOrder`: the order is a list of ids in
 /// app_state rather than a `sort_order` column, so it needs no schema change, no
-/// migration and no `SCHEMA_VERSION` bump — and the web (frozen, and with no
+/// migration and no `SCHEMA_VERSION` bump — and the web (which has no
 /// reorder UI) simply ignores the key. Ledgers are global, not ledger-scoped, so
 /// this is one flat array where budgets keep a per-ledger map.
 public enum LedgerOrder {

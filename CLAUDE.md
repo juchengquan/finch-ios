@@ -4,9 +4,10 @@ The **native port of finch** — the SwiftUI app under `ios/`, shared by iOS, ma
 (`FinchMac`), watchOS, the Widget, and the Share extension. Active work happens here; the
 root `CLAUDE.md` documents the web `frontend/`. Design docs: `plans/ios-macos/` (start at
 `IOS_MACOS_INDEX.md`; gap matrix in `IOS_MACOS_UI_GAP_AUDIT.md`, build-out plan in
-`IOS_MACOS_UI_REMEDIATION_PLAN.md`). The web UI is FROZEN (2026-08-08) — native
-features are not ported back; `frontend/` is maintained as the parity oracle
-(root `CLAUDE.md`, "Working in one half of the repo").
+`IOS_MACOS_UI_REMEDIATION_PLAN.md`). The web is active again (2026-12-14) as a desk
+companion that ports native features only when needed; `frontend/lib/db` stays the
+parity reference, and the database format is a contract both engines follow
+(`plans/2026-12-14-web-resumes-contract-first.md`, tracked in #861).
 
 ## Layout
 

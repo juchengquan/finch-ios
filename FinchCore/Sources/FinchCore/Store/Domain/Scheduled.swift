@@ -573,7 +573,7 @@ public struct AutoPostRefusal: Equatable, Sendable {
 /// `yyyy-MM-dd`) — the floor below which auto-post never generates.
 ///
 /// Native-first, like `LedgerOrder`: a value in app_state, so no schema change, no
-/// `SCHEMA_VERSION` bump and no fixture regeneration, and the web (frozen; its
+/// `SCHEMA_VERSION` bump and no fixture regeneration, and the web (its
 /// generator ignores `auto_post`) ignores the key. It travels with the database —
 /// a `.finch` export clones app_state whole — so restoring an older backup restores
 /// its mark too, and the days since are caught up. A pack without one (anything
@@ -630,7 +630,7 @@ public enum AutoPostSince {
 ///
 /// Native-first, the same way `LedgerOrder` is: a JSON value in app_state rather
 /// than a new table, so it needs no schema change, no `SCHEMA_VERSION` bump and no
-/// fixture regeneration — and the web (frozen, with no skip UI) ignores the key.
+/// fixture regeneration — and the web (which has no skip UI) ignores the key.
 /// One global map, because template ids are a global key. It travels with the
 /// database: a `.finch` export clones app_state whole.
 public enum ScheduledSkips {

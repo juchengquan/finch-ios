@@ -22,12 +22,24 @@ struct SettingsBackupsView: View {
     @State private var restoring: BackupEntry?     // in-flight (download + loadPack)
     @State private var errorMessage: String?
     @State private var auditMessage: String?
+    // The copies a restore kept of a file that couldn't be opened (#875). Read from
+    // disk on appear and after anything that can add or remove one.
+    @State private var keptCopies: [UnopenedCopies.Copy] = []
+    @State private var pendingCopyRestore: UnopenedCopies.Copy?
+    @State private var pendingCopyDelete: UnopenedCopies.Copy?
+    @State private var busyCopy: String?           // in-flight restore or export
+    @State private var exportedCopy: ExportedFile?
+    @State private var exportError: String?
+
+    private var isBusy: Bool { restoring != nil || busyCopy != nil }
 
     private var entries: [BackupEntry] {
         BackupHistory.merge(local: backups.localBackups(), iCloud: icloud.remoteBackups)
     }
 
-    var body: some View {
+    var body: some View { withKeptCopyDialogs(backupsList) }
+
+    private var backupsList: some View {
         List {
             // On this device — the always-on single latest snapshot: a quick,
             // offline restore point, refreshed at most once a day (forced writes
@@ -116,6 +128,17 @@ struct SettingsBackupsView: View {
                     Text(RestoreWording.historyFooter(liveFileUnopened: store.liveFileUnopened))
                 }
             }
+
+            // Last, and only when there is one, so the screen is otherwise unchanged.
+            if !keptCopies.isEmpty {
+                Section {
+                    ForEach(keptCopies) { keptCopyRow($0) }
+                } header: {
+                    Text(RestoreWording.keptCopiesHeader)
+                } footer: {
+                    Text(RestoreWording.keptCopiesFooter)
+                }
+            }
         }
         // Older builds allowed counts up to 50 — snap a stored value into the wheel's range.
         .onAppear { retention = min(max(retention, AutoBackupManager.retentionRange.lowerBound), AutoBackupManager.retentionRange.upperBound) }
@@ -146,6 +169,93 @@ struct SettingsBackupsView: View {
         }
     }
 
+    /// The kept copies' list refresh, dialogs and share sheet: split from the list so
+    /// each half type-checks in reasonable time.
+    private func withKeptCopyDialogs(_ content: some View) -> some View {
+        content
+        .onAppear { keptCopies = store.keptCopies() }
+        .onChange(of: store.liveFileUnopened) { _, _ in keptCopies = store.keptCopies() }
+        .confirmationDialog(
+            pendingCopyRestore.map { RestoreWording.keptCopyRestoreTitle(keptOn: Self.full($0.keptAt)) } ?? "",
+            isPresented: Binding(get: { pendingCopyRestore != nil }, set: { if !$0 { pendingCopyRestore = nil } }),
+            titleVisibility: .visible, presenting: pendingCopyRestore) { c in
+            Button("Restore", role: .destructive) { Task { await restore(c) } }
+        } message: { _ in
+            Text(RestoreWording.confirmation(liveFileUnopened: store.liveFileUnopened))
+        }
+        .alert(RestoreWording.keptCopyDeleteTitle, isPresented: Binding(
+            get: { pendingCopyDelete != nil }, set: { if !$0 { pendingCopyDelete = nil } }),
+            presenting: pendingCopyDelete) { c in
+            Button("Delete", role: .destructive) {
+                // Already gone (it isn't a kept copy any more) is what Delete wanted.
+                try? store.deleteKeptCopy(c)
+                keptCopies = store.keptCopies()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { c in
+            Text(RestoreWording.keptCopyDeleteMessage(keptOn: Self.full(c.keptAt)))
+        }
+        .errorAlert($exportError, title: "Export failed")
+        .sheet(item: $exportedCopy) { file in
+            ShareLink(item: file.url, preview: SharePreview("finch pack"))
+        }
+    }
+
+    /// Swipe right to restore, left to export or delete; long-press for the same.
+    @ViewBuilder private func keptCopyRow(_ c: UnopenedCopies.Copy) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(RestoreWording.keptCopyRow(keptOn: Self.full(c.keptAt))).foregroundStyle(.primary)
+                Text(Self.size(c.size)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if busyCopy == c.name { ProgressView() }
+        }
+        .swipeActions(edge: .leading) {
+            SwipeButton("Restore", systemImage: "arrow.counterclockwise") { pendingCopyRestore = c }
+                .tint(.blue)
+                .disabled(isBusy)
+        }
+        .swipeActions(edge: .trailing) {
+            SwipeButton("Delete", systemImage: "trash") { pendingCopyDelete = c }
+                .tint(.red)
+                .disabled(isBusy)
+            SwipeButton("Export", systemImage: "square.and.arrow.up") { Task { await export(c) } }
+                .tint(.gray)
+                .disabled(isBusy)
+        }
+        .contextMenu {
+            Button { pendingCopyRestore = c } label: { Label("Restore", systemImage: "arrow.counterclockwise") }
+                .disabled(isBusy)
+            Button { Task { await export(c) } } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                .disabled(isBusy)
+            Button(role: .destructive) { pendingCopyDelete = c } label: { Label("Delete", systemImage: "trash") }
+                .disabled(isBusy)
+        }
+    }
+
+    /// The normal restore, the copy packed first: when this version still can't open
+    /// it, the restore fails saying to update finch.
+    private func restore(_ c: UnopenedCopies.Copy) async {
+        pendingCopyRestore = nil
+        guard await gate.confirmSensitive() else { return }
+        busyCopy = c.name
+        defer { busyCopy = nil; keptCopies = store.keptCopies() }
+        let data: Data
+        do { data = try await store.keptCopyPack(c) }
+        catch { errorMessage = RestoreWording.failure(error); return }
+        await load(data, sparingKeptCopy: c.name)
+    }
+
+    /// Gated like the Export button: the pack holds the whole ledger.
+    private func export(_ c: UnopenedCopies.Copy) async {
+        guard await gate.confirmSensitive() else { return }
+        busyCopy = c.name
+        defer { busyCopy = nil }
+        do { exportedCopy = ExportedFile(url: try await store.exportKeptCopy(c)) }
+        catch { exportError = error.localizedDescription }
+    }
+
     /// Remove a snapshot from every store it lives in — the on-device copy and/or
     /// the folder copy (including folder backups made by another device: manual
     /// delete is explicit intent; only AUTOMATIC pruning is device-scoped).
@@ -174,23 +284,23 @@ struct SettingsBackupsView: View {
         .swipeActions(edge: .leading) {
             SwipeButton("Restore", systemImage: "arrow.counterclockwise") { pendingRestore = e }
                 .tint(.blue)
-                .disabled(restoring != nil)
+                .disabled(isBusy)
         }
         .swipeActions(edge: .trailing) {
             SwipeButton("Delete", systemImage: "trash") { pendingDelete = e }
                 .tint(.red)
-                .disabled(restoring != nil)
+                .disabled(isBusy)
         }
         .contextMenu {
             Button { pendingRestore = e } label: { Label("Restore", systemImage: "arrow.counterclockwise") }
-                .disabled(restoring != nil)
+                .disabled(isBusy)
             // iCloud-only snapshots are already in Files › iCloud Drive › finch, so
             // in-app Share only needs to cover on-device packs.
             if e.onDevice {
                 ShareLink(item: backups.url(forName: e.name)) { Label("Share", systemImage: "square.and.arrow.up") }
             }
             Button(role: .destructive) { pendingDelete = e } label: { Label("Delete", systemImage: "trash") }
-                .disabled(restoring != nil)
+                .disabled(isBusy)
         }
     }
 
@@ -210,7 +320,8 @@ struct SettingsBackupsView: View {
         pendingRestore = nil
         guard await gate.confirmSensitive() else { return }
         restoring = e
-        defer { restoring = nil }
+        // A restore over a file that couldn't be opened keeps a copy of it.
+        defer { restoring = nil; keptCopies = store.keptCopies() }
         // Read the target's bytes BEFORE snapshotting the current state — flush()
         // refreshes the single local latest (pruning the previous on-device copy)
         // and re-prunes the folder to its retention, either of which could evict
@@ -222,9 +333,14 @@ struct SettingsBackupsView: View {
             data = await icloud.download(name: e.name)
         }
         guard let data else { errorMessage = String(localized: "Couldn't read that backup — it may still be downloading from iCloud."); return }
+        await load(data)
+    }
+
+    /// The tail every restore shares, once the target's bytes are in hand.
+    private func load(_ data: Data, sparingKeptCopy: String? = nil) async {
         await backups.flush()   // reversible: snapshot the current state (now safe — bytes are in hand)
         do {
-            try await store.loadPack(from: data)
+            try await store.loadPack(from: data, sparingKeptCopy: sparingKeptCopy)
             Haptics.success()
         } catch PackError.auditFailed(let problems) {
             auditMessage = String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only).")

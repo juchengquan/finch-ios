@@ -40,4 +40,29 @@ enum RestoreWording {
         }
         return i18nMessage(error)
     }
+
+    // MARK: The kept copies (#875)
+
+    /// The Backups screens' section of the copies a restore kept of a file that
+    /// couldn't be opened (`UnopenedCopies`), shown only when there is one.
+    static var keptCopiesHeader: String { String(localized: "Kept copies") }
+
+    static var keptCopiesFooter: String {
+        String(localized: "finch couldn't open these files, so it kept a copy of each one a restore replaced. Export a copy to open it in a newer version of finch. Swipe right on a copy to restore it, left to export or delete it.")
+    }
+
+    /// A row: the date the copy was kept, already formatted.
+    static func keptCopyRow(keptOn date: String) -> String {
+        String(localized: "Couldn't be opened, kept on \(date)")
+    }
+
+    static func keptCopyRestoreTitle(keptOn date: String) -> String {
+        String(localized: "Restore the copy kept on \(date)?")
+    }
+
+    static var keptCopyDeleteTitle: String { String(localized: "Delete this copy?") }
+
+    static func keptCopyDeleteMessage(keptOn date: String) -> String {
+        String(localized: "The copy kept on \(date) will be removed from this device. This can’t be undone.")
+    }
 }

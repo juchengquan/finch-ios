@@ -32,8 +32,14 @@ final class BackupsVC: UIViewController {
     /// The snapshot currently being restored, if any — drives the row spinner and
     /// disables every destructive action while in flight.
     private var restoring: BackupEntry?
+    /// The kept copy being restored or exported, if any: its row spins and every
+    /// destructive action waits, as for `restoring`.
+    private var busyCopy: String?
+    private var isBusy: Bool { restoring != nil || busyCopy != nil }
 
-    private enum SectionID: Hashable { case device, folder, history }
+    /// `keptCopies` comes last and only when a copy exists, so the screen is
+    /// otherwise as it was.
+    enum SectionID: Hashable { case device, folder, history, keptCopies }
 
     private static let latestID = "__latest__"
     private static let backUpNowID = "__back_up_now__"
@@ -46,11 +52,13 @@ final class BackupsVC: UIViewController {
     private static let frequencyID = "__frequency__"
     private static let emptyHistoryID = "__empty_history__"
     private static let entryPrefix = "__entry__"
+    static let keptCopyPrefix = "__kept__"
 
     private var collectionView: UICollectionView!
-    private var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
+    private(set) var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
     private var sectionIDs: [SectionID] = []
     private var entryByID: [String: BackupEntry] = [:]
+    private var keptCopyByID: [String: UnopenedCopies.Copy] = [:]
     private var latestEntryID: String?
     /// The count wheel is collapsed until you are actually changing it — open it is
     /// ~180pt, which would dwarf the section.
@@ -219,6 +227,19 @@ final class BackupsVC: UIViewController {
                 cell.contentConfiguration = cfg
 
             default:
+                if let copy = self.keptCopyByID[id] {
+                    cfg.text = RestoreWording.keptCopyRow(keptOn: Self.full(copy.keptAt))
+                    cfg.secondaryText = Self.size(copy.size)
+                    cfg.secondaryTextProperties.color = .secondaryLabel
+                    cell.contentConfiguration = cfg
+                    if self.busyCopy == copy.name {
+                        let spinner = UIActivityIndicatorView(style: .medium)
+                        spinner.startAnimating()
+                        cell.accessories = [.customView(configuration: .init(customView: spinner,
+                                                                             placement: .trailing()))]
+                    }
+                    return
+                }
                 guard let entry = self.entryByID[id] else { return }
                 cell.contentConfiguration = UIHostingConfiguration {
                     BackupRowVisual(date: Self.full(entry.date),
@@ -241,6 +262,7 @@ final class BackupsVC: UIViewController {
             case .device: cfg.text = String(localized: "On this device")
             case .folder: cfg.text = String(localized: "Folder backup")
             case .history: cfg.text = String(localized: "History")
+            case .keptCopies: cfg.text = RestoreWording.keptCopiesHeader
             }
             view.contentConfiguration = cfg
         }
@@ -260,6 +282,8 @@ final class BackupsVC: UIViewController {
             case .history:
                 cfg.text = self.entryByID.isEmpty ? nil
                     : RestoreWording.historyFooter(liveFileUnopened: self.store.liveFileUnopened)
+            case .keptCopies:
+                cfg.text = RestoreWording.keptCopiesFooter
             }
             view.contentConfiguration = cfg
         }
@@ -313,6 +337,13 @@ final class BackupsVC: UIViewController {
         snap.appendItems(list.isEmpty ? [Self.emptyHistoryID]
                                       : list.map { Self.entryPrefix + $0.id }, toSection: .history)
 
+        let copies = store.keptCopies()
+        keptCopyByID = Dictionary(uniqueKeysWithValues: copies.map { (Self.keptCopyPrefix + $0.name, $0) })
+        if !copies.isEmpty {
+            snap.appendSections([.keptCopies])
+            snap.appendItems(copies.map { Self.keptCopyPrefix + $0.name }, toSection: .keptCopies)
+        }
+
         // The stamp, the count, the folder name, the badges and the in-flight spinner
         // all live under fixed identifiers.
         let carried = Set(dataSource.snapshot().itemIdentifiers)
@@ -346,9 +377,23 @@ final class BackupsVC: UIViewController {
         return entryByID[id]
     }
 
+    private func keptCopy(at indexPath: IndexPath) -> UnopenedCopies.Copy? {
+        guard let id = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        return keptCopyByID[id]
+    }
+
     /// Swipe RIGHT to restore, matching the SwiftUI leading edge.
     private func restoreSwipe(at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard restoring == nil, let entry = entry(at: indexPath) else { return nil }
+        guard !isBusy else { return nil }
+        if let copy = keptCopy(at: indexPath) {
+            let restore = SwipeAction.make(String(localized: "Restore"),
+                                           systemImage: "arrow.counterclockwise",
+                                           tint: .systemBlue) { [weak self] done in
+                self?.confirmRestore(copy); done(false)
+            }
+            return UISwipeActionsConfiguration(actions: [restore])
+        }
+        guard let entry = entry(at: indexPath) else { return nil }
         let restore = SwipeAction.make(String(localized: "Restore"),
                                        systemImage: "arrow.counterclockwise",
                                        tint: .systemBlue) { [weak self] done in
@@ -358,7 +403,22 @@ final class BackupsVC: UIViewController {
     }
 
     private func deleteSwipe(at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard restoring == nil, let entry = entry(at: indexPath) else { return nil }
+        guard !isBusy else { return nil }
+        if let copy = keptCopy(at: indexPath) {
+            // Outer-first: Delete at the edge, Export inside it.
+            let delete = SwipeAction.make(String(localized: "Delete"),
+                                          systemImage: "trash",
+                                          tint: .systemRed) { [weak self] done in
+                self?.confirmDelete(copy); done(false)
+            }
+            let export = SwipeAction.make(String(localized: "Export"),
+                                          systemImage: "square.and.arrow.up",
+                                          tint: .systemGray) { [weak self] done in
+                Task { await self?.export(copy) }; done(false)
+            }
+            return UISwipeActionsConfiguration(actions: [delete, export])
+        }
+        guard let entry = entry(at: indexPath) else { return nil }
         let delete = SwipeAction.make(String(localized: "Delete"),
                                       systemImage: "trash",
                                       tint: .systemRed) { [weak self] done in
@@ -403,9 +463,14 @@ final class BackupsVC: UIViewController {
                          title: String(localized: "Restore failed"))
             return
         }
+        await load(data)
+    }
+
+    /// The tail every restore shares, once the target's bytes are in hand.
+    @MainActor private func load(_ data: Data, sparingKeptCopy: String? = nil) async {
         await backups.flush()   // reversible: the current state becomes the new Latest
         do {
-            try await store.loadPack(from: data)
+            try await store.loadPack(from: data, sparingKeptCopy: sparingKeptCopy)
             Haptics.success()
         } catch PackError.auditFailed(let problems) {
             presentError(String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only)."),
@@ -414,6 +479,68 @@ final class BackupsVC: UIViewController {
             presentError(RestoreWording.failure(error), title: String(localized: "Restore failed"))
             Haptics.warning()
         }
+    }
+
+    // MARK: Kept copies
+
+    private func confirmRestore(_ copy: UnopenedCopies.Copy) {
+        let sheet = UIAlertController(
+            title: RestoreWording.keptCopyRestoreTitle(keptOn: Self.full(copy.keptAt)),
+            message: RestoreWording.confirmation(liveFileUnopened: store.liveFileUnopened),
+            preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: String(localized: "Restore"), style: .destructive) { [weak self] _ in
+            Task { await self?.restore(copy) }
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        sheet.popoverPresentationController?.sourceView = collectionView
+        present(sheet, animated: true)
+    }
+
+    /// The normal restore, the copy packed first: when this version still can't open
+    /// it, the restore fails saying to update finch (`RestoreWording.failure`).
+    @MainActor private func restore(_ copy: UnopenedCopies.Copy) async {
+        guard await gate.confirmSensitive() else { return }
+        busyCopy = copy.name
+        applySnapshot()
+        defer { busyCopy = nil; applySnapshot() }
+        let data: Data
+        do {
+            data = try await store.keptCopyPack(copy)
+        } catch {
+            presentError(RestoreWording.failure(error), title: String(localized: "Restore failed"))
+            return
+        }
+        await load(data, sparingKeptCopy: copy.name)
+    }
+
+    /// Gated like the Export button: the pack holds the whole ledger.
+    @MainActor private func export(_ copy: UnopenedCopies.Copy) async {
+        guard await gate.confirmSensitive() else { return }
+        busyCopy = copy.name
+        applySnapshot()
+        defer { busyCopy = nil; applySnapshot() }
+        do {
+            let url = try await store.exportKeptCopy(copy)
+            let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            share.popoverPresentationController?.sourceView = collectionView
+            present(share, animated: true)
+        } catch {
+            presentError(error.localizedDescription, title: String(localized: "Export failed"))
+        }
+    }
+
+    private func confirmDelete(_ copy: UnopenedCopies.Copy) {
+        let alert = UIAlertController(
+            title: RestoreWording.keptCopyDeleteTitle,
+            message: RestoreWording.keptCopyDeleteMessage(keptOn: Self.full(copy.keptAt)),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+            // Already gone (it isn't a kept copy any more) is what Delete wanted.
+            try? self?.store.deleteKeptCopy(copy)
+            self?.applySnapshot()
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        present(alert, animated: true)
     }
 
     private func confirmDelete(_ entry: BackupEntry) {
@@ -492,7 +619,27 @@ extension BackupsVC: UICollectionViewDelegate {
     func collectionView(_ cv: UICollectionView,
                         contextMenuConfigurationForItemAt indexPath: IndexPath,
                         point: CGPoint) -> UIContextMenuConfiguration? {
-        guard restoring == nil, let entry = entry(at: indexPath) else { return nil }
+        guard !isBusy else { return nil }
+        if let copy = keptCopy(at: indexPath) {
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                UIMenu(children: [
+                    UIAction(title: String(localized: "Restore"),
+                             image: UIImage(systemName: "arrow.counterclockwise")) { _ in
+                        self?.confirmRestore(copy)
+                    },
+                    UIAction(title: String(localized: "Export"),
+                             image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                        Task { await self?.export(copy) }
+                    },
+                    UIAction(title: String(localized: "Delete"),
+                             image: UIImage(systemName: "trash"),
+                             attributes: .destructive) { _ in
+                        self?.confirmDelete(copy)
+                    },
+                ])
+            }
+        }
+        guard let entry = entry(at: indexPath) else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items: [UIMenuElement] = [
                 UIAction(title: String(localized: "Restore"),

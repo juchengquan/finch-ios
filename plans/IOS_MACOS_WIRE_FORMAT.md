@@ -640,6 +640,20 @@ The pack is a ZIP file with these entries, in this order:
 - **Path-traversal guard** — `rel_path` MUST NOT contain `..`
   segments (line 227) and MUST resolve to a path under `destDir`
   (line 291).
+- **Optional database sidecars** — a pack MAY also carry
+  `finch.sqlite3-wal` and/or `finch.sqlite3-shm` (DEFLATE), right
+  after `finch.sqlite3` and before any attachment. Only iOS/macOS
+  writes them, and only when exporting a **kept copy** of a database
+  the app couldn't open (#875): when SQLite can open that copy, its
+  `-wal` is folded into the database first and the pack has no
+  sidecars. They appear only when SQLite can't open the copy, or the
+  fold can't finish (the checkpoint fails or reports busy).
+  They are the copy's own SQLite files, stored under the database's
+  name so an unzipped pack is a folder SQLite reads as one database.
+  They are **not listed in the manifest** and have no hash there. A
+  reader MAY ignore them, and both readers do: `parsePack`/`extractPack`
+  (web) and `Pack.parse`/`Pack.extract` (iOS) never read or extract
+  them. No other suffix is allowed (`Pack.dbSidecarSuffixes`).
 
 ### §4.2 — The manifest schema
 
@@ -689,7 +703,12 @@ export interface PackManifest {
   `package.json`'s `version`. The iOS port sets it from
   `Bundle.main.infoDictionary["CFBundleShortVersionString"]`.
 - `schema_version` — string. The web's `SCHEMA_VERSION` constant
-  (per `lib/db/core/schema.ts`).
+  (per `lib/db/core/schema.ts`). For a database the exporter couldn't
+  open (an iOS/macOS kept-copy export, §4.1), it is `"unknown"`: the
+  exporter never upgraded the database, so it can't vouch for its
+  version. Readers take the version from the database itself
+  (`db_metadata.schema_version`, after the import's own upgrade) and
+  never from this field.
 - `exported_at` — ISO 8601 with timezone (e.g., `'2026-06-12T18:42:00Z'`).
   The iOS port uses `ISO8601DateFormatter` with
   `.withInternetDateTime` options.
@@ -701,7 +720,9 @@ export interface PackManifest {
   (matches the size in the manifest and the size post-decompression
   in the receiver; lines 133, 265-269).
 - `db.row_counts` — `Record<string, number>` (e.g.,
-  `{'accounts': 4, 'entries': 1842, 'postings': 3700, ...}`).
+  `{'accounts': 4, 'entries': 1842, 'postings': 3700, ...}`). It is
+  `{}` for a database the exporter couldn't open (see
+  `schema_version`). It is informational: no reader checks it.
 - `attachments.sha256` — 64-character lowercase hex per file
   (line 230 validates `length === 64`).
 - `attachments.items` — sorted by `rel_path` (line 108-110) so

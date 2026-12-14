@@ -119,6 +119,9 @@ public final class FinchStore: ObservableObject {
         let stagedDB: URL
         let stagedAttachments: URL?
         let problems: [Audit.AuditProblem]
+        /// The kept copy this pack was made from, if any: forcing it in spares it
+        /// from the cap like a restore does (`UnopenedCopies.keep`).
+        var sparingKeptCopy: String? = nil
     }
     var pendingRejected: PendingRejected?
 

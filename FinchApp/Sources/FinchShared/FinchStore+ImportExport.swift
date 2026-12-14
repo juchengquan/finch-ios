@@ -13,11 +13,15 @@ extension FinchStore {
     /// Import pipeline. Throws `PackError` on any failure; on `auditFailed` the
     /// live DB is UNTOUCHED (the gate is pre-swap).
     ///
+    /// `sparingKeptCopy` names the kept copy the pack was made from, when a kept
+    /// copy is being restored: replacing a file that couldn't be opened keeps a copy
+    /// of it, and the cap must not remove the one being restored to make room.
+    ///
     /// Steps 1–4 unzip, hash, migrate and audit the whole pack, which takes real
     /// time on a large one; they run off the main actor so the app stays
     /// responsive meanwhile. Only the swap, which replaces the live database the
     /// screens read, comes back to it.
-    public func loadPack(from data: Data) async throws {
+    public func loadPack(from data: Data, sparingKeptCopy: String? = nil) async throws {
         isImporting = true
         defer { isImporting = false }
         let staged = try await Task.detached(priority: .userInitiated) {
@@ -30,7 +34,8 @@ extension FinchStore {
             self.pendingRejected = PendingRejected(
                 stagedDB: staged.dbPath,
                 stagedAttachments: staged.attachmentsDir,
-                problems: staged.problems)
+                problems: staged.problems,
+                sparingKeptCopy: sparingKeptCopy)
             throw PackError.auditFailed(staged.problems)
         }
 
@@ -38,7 +43,8 @@ extension FinchStore {
         self.pendingRejected = nil
         try swapInAndProject(stagedDB: staged.dbPath,
                              stagedAttachments: staged.attachmentsDir,
-                             problems: staged.problems)
+                             problems: staged.problems,
+                             sparingKeptCopy: sparingKeptCopy)
     }
 
     /// A pack unpacked into a staging directory, migrated and audited, and not yet
@@ -83,16 +89,18 @@ extension FinchStore {
         // no signal. The caller surfaces this and gates it behind Face ID.
         try swapInAndProject(stagedDB: pending.stagedDB,
                              stagedAttachments: pending.stagedAttachments,
-                             problems: pending.problems)
+                             problems: pending.problems,
+                             sparingKeptCopy: pending.sparingKeptCopy)
     }
 
     /// Shared tail of both import paths: atomic-swap → re-open → project.
     func swapInAndProject(stagedDB: URL, stagedAttachments: URL?,
-                          problems: [Audit.AuditProblem]) throws {
+                          problems: [Audit.AuditProblem], sparingKeptCopy: String? = nil) throws {
         // The undo snapshot describes the database being replaced.
         expireDeleteUndo()
         do {
-            try atomicSwap(stagedDB: stagedDB, stagedAttachments: stagedAttachments)
+            try atomicSwap(stagedDB: stagedDB, stagedAttachments: stagedAttachments,
+                           sparingKeptCopy: sparingKeptCopy)
         } catch {
             // The swap closes the live connection first and rolls the FILE back on
             // failure, but left the connection closed: the app carried on with no
@@ -127,7 +135,7 @@ extension FinchStore {
     /// attachments → Application Support/attachments/; on failure roll back from
     /// .bak and throw `PackError.swapFailed` (`UnopenedCopies.CopyFailed` when the
     /// copy can't be made, before anything moved).
-    private func atomicSwap(stagedDB: URL, stagedAttachments: URL?) throws {
+    private func atomicSwap(stagedDB: URL, stagedAttachments: URL?, sparingKeptCopy: String?) throws {
         let fm = FileManager.default
         let live = liveDBURL
         try? fm.createDirectory(at: live.deletingLastPathComponent(),
@@ -135,7 +143,7 @@ extension FinchStore {
         // Before the sidecars below are dropped: they may hold that file's last writes.
         // A copy that can't be made stops the swap, with nothing touched yet.
         if liveFileUnopened, fm.fileExists(atPath: live.path) {
-            do { try UnopenedCopies.keep(live) }
+            do { try UnopenedCopies.keep(live, sparing: sparingKeptCopy) }
             catch { throw UnopenedCopies.CopyFailed(underlying: "\(error)") }
         }
         self.dbQueue = nil   // close the live connection before swapping the file
@@ -307,8 +315,11 @@ enum UnopenedCopies {
     /// Copy `live` and its sidecars to a new kept copy, then keep it and the newest
     /// `keepCount - 1` others. Throws, leaving no partial copy, when the copy can't be made: the
     /// caller then doesn't replace the file.
+    ///
+    /// `sparing` is the copy being restored, if any: it is kept whatever its age, in
+    /// place of the oldest of the others, so a failed swap can still be retried from it.
     @discardableResult
-    static func keep(_ live: URL, now: Date = Date()) throws -> URL {
+    static func keep(_ live: URL, now: Date = Date(), sparing: String? = nil) throws -> URL {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent()
         let name = name(at: now, taken: Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
@@ -323,8 +334,13 @@ enum UnopenedCopies {
             throw error
         }
         // The new copy is never a candidate: with the clock moved back, older copies
-        // can carry later stamps and would otherwise outrank it.
-        for old in toPrune(names(in: dir).filter { $0 != name }, keep: keepCount - 1) { remove(old, in: dir) }
+        // can carry later stamps and would otherwise outrank it. Nor is the copy
+        // being restored, which takes one of the places left.
+        let others = names(in: dir).filter { $0 != name }
+        let spared = sparing.flatMap { others.contains($0) ? $0 : nil }
+        for old in toPrune(others.filter { $0 != spared }, keep: keepCount - 1 - (spared == nil ? 0 : 1)) {
+            remove(old, in: dir)
+        }
         return copy
     }
 
@@ -342,5 +358,128 @@ enum UnopenedCopies {
         for sfx in [""] + sidecars {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(name + sfx))
         }
+    }
+
+    // MARK: The Backups screens' list (#875)
+
+    /// One kept copy, as the Backups screens list it.
+    struct Copy: Identifiable, Equatable, Sendable {
+        let name: String
+        let keptAt: Date
+        /// The file and its sidecars.
+        let size: Int64
+        var id: String { name }
+    }
+
+    /// The kept copies in `dir`, newest first. A name whose stamp isn't a date isn't
+    /// one finch made, and isn't listed.
+    static func copies(in dir: URL) -> [Copy] {
+        let fm = FileManager.default
+        return names(in: dir).sorted(by: >).compactMap { name in
+            guard let date = stampFormatter.date(from: String(name.dropFirst(prefix.count))) else { return nil }
+            let size = ([""] + sidecars).reduce(Int64(0)) { total, sfx in
+                let attrs = try? fm.attributesOfItem(atPath: dir.appendingPathComponent(name + sfx).path)
+                return total + ((attrs?[.size] as? NSNumber)?.int64Value ?? 0)
+            }
+            return Copy(name: name, keptAt: date, size: size)
+        }
+    }
+
+    /// Not a kept copy in `dir`: never packed or deleted, so no name can reach the
+    /// live file or anything else beside it.
+    struct NotAKeptCopy: Error {}
+
+    /// A kept copy as `.finch` bytes, so it opens as a normal import in a newer finch.
+    /// Importers read only the pack's database, so the copy's `-wal` is folded into
+    /// it first (`folded`). When SQLite can't open the copy even for that, the raw
+    /// file goes in with its sidecars beside it (`Pack.BuildInput.dbSidecars`).
+    /// Nothing is upgraded either way, so the manifest claims no schema version or
+    /// row counts: importers read both from the database itself. Its receipts
+    /// aren't kept with it, so the pack has none. The kept files are only read.
+    nonisolated static func pack(_ copy: Copy, in dir: URL, now: Date = Date()) throws -> Data {
+        guard names(in: dir).contains(copy.name) else { throw NotAKeptCopy() }
+        let file = dir.appendingPathComponent(copy.name)
+        let dbBytes: Data
+        var sidecarBytes: [String: Data] = [:]
+        if let folded = folded(file) {
+            dbBytes = folded
+        } else {
+            dbBytes = try Data(contentsOf: file)
+            for sfx in sidecars where FileManager.default.fileExists(atPath: file.path + sfx) {
+                sidecarBytes[sfx] = try Data(contentsOf: URL(fileURLWithPath: file.path + sfx))
+            }
+        }
+        return try Pack.build(Pack.BuildInput(
+            dbBytes: dbBytes,
+            dbSidecars: sidecarBytes,
+            meta: Pack.BuildInput.Meta(
+                appVersion: FinchCore.version, schemaVersion: "unknown",
+                exportedAt: ISO8601DateFormatter().string(from: now),
+                exportedFrom: PackManifest.ExportedFrom(device: "ios", deviceId: nil, deviceName: nil),
+                rowCounts: [:]))).bytes
+    }
+
+    /// `file` with its `-wal` folded in (owner's decision on #875), or nil when SQLite
+    /// can't open or checkpoint it. Works on a copy in a temporary folder of its own,
+    /// removed afterwards, opened with SQLite alone: no migration runs, so the
+    /// database is as the copy left it, only self-contained. A copy not in WAL mode
+    /// comes back unchanged.
+    nonisolated static func folded(_ file: URL) -> Data? {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("kept-fold-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: work) }
+        do {
+            try fm.createDirectory(at: work, withIntermediateDirectories: true)
+            let db = work.appendingPathComponent(Pack.dbFilename)
+            try fm.copyItem(at: file, to: db)
+            for sfx in sidecars where fm.fileExists(atPath: file.path + sfx) {
+                try fm.copyItem(atPath: file.path + sfx, toPath: db.path + sfx)
+            }
+            let queue = try DatabaseQueue(path: db.path)
+            // (busy, log frames, checkpointed frames): busy means not every frame went in.
+            let busy = try queue.writeWithoutTransaction { conn in
+                try Int.fetchOne(conn, sql: "PRAGMA wal_checkpoint(TRUNCATE)")
+            }
+            try queue.close()
+            guard busy == 0 else { return nil }
+            return try Data(contentsOf: db)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Remove a kept copy and its sidecars.
+    static func delete(_ copy: Copy, in dir: URL) throws {
+        guard names(in: dir).contains(copy.name) else { throw NotAKeptCopy() }
+        remove(copy.name, in: dir)
+    }
+}
+
+/// The kept copies beside the live database, for the Backups screens.
+extension FinchStore {
+    private var keptCopiesDirectory: URL { liveDBURL.deletingLastPathComponent() }
+
+    /// Newest first; empty unless a restore replaced a file that couldn't be opened.
+    func keptCopies() -> [UnopenedCopies.Copy] { UnopenedCopies.copies(in: keptCopiesDirectory) }
+
+    /// A kept copy as `.finch` bytes, built off the main actor. What a restore loads.
+    func keptCopyPack(_ copy: UnopenedCopies.Copy) async throws -> Data {
+        let dir = keptCopiesDirectory
+        return try await Task.detached(priority: .userInitiated) {
+            try UnopenedCopies.pack(copy, in: dir)
+        }.value
+    }
+
+    /// A kept copy packed into a temporary `.finch` file, to hand to the share sheet.
+    func exportKeptCopy(_ copy: UnopenedCopies.Copy) async throws -> URL {
+        let data = try await keptCopyPack(copy)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "finch-\(copy.name.dropFirst("finch.sqlite3.".count)).finch")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    func deleteKeptCopy(_ copy: UnopenedCopies.Copy) throws {
+        try UnopenedCopies.delete(copy, in: keptCopiesDirectory)
     }
 }

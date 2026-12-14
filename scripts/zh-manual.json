@@ -1068,5 +1068,12 @@
   "Recurring": "周期",
   "Interest": "利息",
   "Donations": "捐赠",
-  "Tap an icon": "点选一个图标"
+  "Tap an icon": "点选一个图标",
+  "Kept copies": "保留的副本",
+  "finch couldn't open these files, so it kept a copy of each one a restore replaced. Export a copy to open it in a newer version of finch. Swipe right on a copy to restore it, left to export or delete it.": "finch 无法打开这些文件，因此在恢复替换每个文件时都保留了一份副本。导出副本，即可在更新版本的 finch 中打开。右滑恢复副本，左滑导出或删除。",
+  "Couldn't be opened, kept on %@": "无法打开，保留于 %@",
+  "Restore the copy kept on %@?": "恢复保留于 %@ 的副本？",
+  "Delete this copy?": "删除此副本？",
+  "The copy kept on %@ will be removed from this device. This can’t be undone.": "保留于 %@ 的副本将从此设备移除。此操作无法撤销。",
+  "Export": "导出"
 }

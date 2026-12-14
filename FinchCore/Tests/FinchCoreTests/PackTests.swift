@@ -1,5 +1,6 @@
 import XCTest
 import GRDB
+import ZIPFoundation
 @testable import FinchCore
 
 final class PackTests: XCTestCase {
@@ -56,5 +57,50 @@ final class PackTests: XCTestCase {
         // The extracted DB opens and is the canonical schema.
         let reopened = try DatabaseQueue(path: extracted.dbPath.path)
         try reopened.read { db in XCTAssertTrue(try db.tableExists("entries")) }
+    }
+
+    // MARK: - The database's sidecars
+
+    private static let meta = Pack.BuildInput.Meta(
+        appVersion: FinchCore.version, schemaVersion: "unknown", exportedAt: "2026-12-14T00:00:00Z",
+        exportedFrom: .init(device: "ios"), rowCounts: [:])
+
+    /// A kept copy of a file finch couldn't open travels with its `-wal`/`-shm`, stored
+    /// under the database's own name so an unzipped pack is a folder SQLite reads as one
+    /// database. No importer reads them: the pack still parses and extracts as before.
+    func test_aPackCarriesTheDatabasesSidecarsUnderItsName() throws {
+        let db = Data("SQLite format 3\u{0}not really".utf8)
+        let wal = Data("wal bytes".utf8), shm = Data("shm bytes".utf8)
+
+        let built = try Pack.build(.init(dbBytes: db, dbSidecars: ["-wal": wal, "-shm": shm], meta: Self.meta))
+
+        let archive = try Archive(data: built.bytes, accessMode: .read)
+        XCTAssertEqual(try Self.entry(archive, "finch.sqlite3-wal"), wal)
+        XCTAssertEqual(try Self.entry(archive, "finch.sqlite3-shm"), shm)
+        XCTAssertEqual(archive.map { (e: Entry) in e.path }.last, Pack.manifestFilename, "the manifest is still last")
+        XCTAssertEqual(built.manifest.db.sha256, Pack.sha256Hex(db), "the manifest describes the database alone")
+
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("ext-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        let extracted = try Pack.extract(try Pack.parse(built.bytes), to: dest)
+        XCTAssertEqual(try Data(contentsOf: extracted.dbPath), db)
+    }
+
+    /// Only SQLite's own sidecars: anything else would be an unlisted file a reader
+    /// might take for part of the pack.
+    func test_aSidecarThatIsNotWalOrShmIsRefused() {
+        for suffix in ["-journal", "/../evil", ""] {
+            XCTAssertThrowsError(try Pack.build(.init(dbBytes: Data(), dbSidecars: [suffix: Data()],
+                                                      meta: Self.meta)), suffix) { error in
+                guard case PackError.manifestInvalid = error else { return XCTFail("\(error)") }
+            }
+        }
+    }
+
+    private static func entry(_ archive: Archive, _ name: String) throws -> Data {
+        let entry = try XCTUnwrap(archive[name], name)
+        var out = Data()
+        _ = try archive.extract(entry) { out.append($0) }
+        return out
     }
 }

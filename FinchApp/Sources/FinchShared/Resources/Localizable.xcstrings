@@ -2615,6 +2615,16 @@
         }
       }
     },
+    "Couldn't be opened, kept on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开，保留于 %@"
+          }
+        }
+      }
+    },
     "Couldn't complete that": {
       "localizations": {
         "zh-Hans": {
@@ -3261,6 +3271,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除此预算？"
+          }
+        }
+      }
+    },
+    "Delete this copy?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除此副本？"
           }
         }
       }
@@ -4011,6 +4031,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "实验室"
+          }
+        }
+      }
+    },
+    "Export": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出"
           }
         }
       }
@@ -5151,6 +5181,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在文件夹中保留本设备最新的 %lld 个备份。频率为最小间隔——每个周期至多一次，在你下次修改数据时执行。“立即备份”总是立即写入。"
+          }
+        }
+      }
+    },
+    "Kept copies": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的副本"
           }
         }
       }
@@ -7925,6 +7965,16 @@
         }
       }
     },
+    "Restore the copy kept on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复保留于 %@ 的副本？"
+          }
+        }
+      }
+    },
     "Resync ledger": {
       "localizations": {
         "zh-Hans": {
@@ -9295,6 +9345,16 @@
         }
       }
     },
+    "The copy kept on %@ will be removed from this device. This can’t be undone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留于 %@ 的副本将从此设备移除。此操作无法撤销。"
+          }
+        }
+      }
+    },
     "The date the opening figure is from.": {
       "localizations": {
         "zh-Hans": {
@@ -10541,6 +10601,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "finch 无法保留你当前数据的副本，因此没有替换任何内容。请释放一些空间后重试。"
+          }
+        }
+      }
+    },
+    "finch couldn't open these files, so it kept a copy of each one a restore replaced. Export a copy to open it in a newer version of finch. Swipe right on a copy to restore it, left to export or delete it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 无法打开这些文件，因此在恢复替换每个文件时都保留了一份副本。导出副本，即可在更新版本的 finch 中打开。右滑恢复副本，左滑导出或删除。"
           }
         }
       }

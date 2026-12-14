@@ -165,7 +165,14 @@ public final class FinchStore: ObservableObject {
         } catch {
             // A failed migration leaves the schema in an unknown state — don't
             // operate on it. Surface the error instead of silently degrading.
-            dataError = String(localized: "Database migration failed: \(error.localizedDescription). Restore a backup or reinstall.")
+            //
+            // The message must never suggest reinstalling: that deletes the data
+            // folder, which is where the ledger lives. Nor may it promise the data is
+            // unchanged — GRDB commits each migration on its own, so earlier steps may
+            // have applied. Restoring works with `dbQueue` nil (`loadPack` stages and
+            // swaps without it; `MigrationFailedTests` walks the Backups screen's
+            // steps), so the message may send people there.
+            dataError = String(localized: "finch couldn't upgrade your data (\(error.localizedDescription)). Don't delete the app, because that erases your data. Restore a backup in Settings › Backup & Sync › Backups, or update finch.")
             return
         }
         self.dbQueue = live

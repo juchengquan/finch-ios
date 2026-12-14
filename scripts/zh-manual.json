@@ -870,7 +870,7 @@
   "Couldn't load your data: %@": "无法加载数据：%@",
   "Couldn't open the finch database.": "无法打开 finch 数据库。",
   "Couldn't read that backup — it may still be downloading from iCloud.": "无法读取该备份——它可能仍在从 iCloud 下载。",
-  "Database migration failed: %@. Restore a backup or reinstall.": "数据库迁移失败：%@。请恢复备份或重新安装。",
+  "finch couldn't upgrade your data (%@). Don't delete the app, because that erases your data. Restore a backup in Settings › Backup & Sync › Backups, or update finch.": "finch 无法升级你的数据（%@）。请不要删除应用，那样会抹掉你的数据。请在 设置 › 备份与同步 › 备份 中恢复备份，或更新 finch。",
   "Delete 1 transaction?": "删除 1 笔交易？",
   "Delete %lld transactions?": "删除 %lld 笔交易？",
   "Enter a day 1–31.": "请输入 1–31 之间的日期。",

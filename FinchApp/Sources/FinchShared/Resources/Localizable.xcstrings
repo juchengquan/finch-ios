@@ -2975,16 +2975,6 @@
         }
       }
     },
-    "Database migration failed: %@. Restore a backup or reinstall.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "数据库迁移失败：%@。请恢复备份或重新安装。"
-          }
-        }
-      }
-    },
     "Date": {
       "localizations": {
         "zh-Hans": {
@@ -10511,6 +10501,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "finch 始终在本设备保留最新备份。打开“备份”可添加文件夹历史（数量、频率）、浏览备份并恢复较早版本。"
+          }
+        }
+      }
+    },
+    "finch couldn't upgrade your data (%@). Don't delete the app, because that erases your data. Restore a backup in Settings › Backup & Sync › Backups, or update finch.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 无法升级你的数据（%@）。请不要删除应用，那样会抹掉你的数据。请在 设置 › 备份与同步 › 备份 中恢复备份，或更新 finch。"
           }
         }
       }

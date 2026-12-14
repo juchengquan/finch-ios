@@ -19,12 +19,16 @@ final class KeptCopiesTests: XCTestCase {
         addTeardownBlock { Self.removeEverything() }
     }
 
-    /// The live file, its sidecars and `.bak`, and every kept copy.
+    /// The live file, its sidecars and `.bak`, the live receipts and theirs, and every
+    /// kept copy with its receipts.
     nonisolated private static func removeEverything() {
         let dir = FinchStore.dataDirectory
         let fm = FileManager.default
         for suffix in ["", "-wal", "-shm", ".bak"] {
             try? fm.removeItem(atPath: dir.appendingPathComponent("finch.sqlite3").path + suffix)
+        }
+        for name in ["attachments", "attachments.bak"] {
+            try? fm.removeItem(at: dir.appendingPathComponent(name))
         }
         for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
         where name.hasPrefix(UnopenedCopies.prefix) {
@@ -384,5 +388,319 @@ final class KeptCopiesTests: XCTestCase {
         try store.forceImportCurrentPack()
 
         XCTAssertTrue(exists(copies.oldest), "\(store.keptCopies().map(\.name))")
+    }
+
+    // MARK: - A kept copy keeps its receipts (#878)
+
+    private var liveReceipts: URL { dir.appendingPathComponent("attachments") }
+
+    /// Where a kept copy's receipts are: a folder beside it, under its name.
+    private func receipts(of copy: String) -> URL { dir.appendingPathComponent(copy + ".attachments") }
+
+    /// Write `bytes` at `rel` under `root`, as finch stores a receipt
+    /// (`<entry>/<attachment id>.<ext>` under `attachments/`).
+    private func plantReceipt(_ rel: String, _ bytes: Data, under root: URL) throws {
+        let url = root.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: url)
+    }
+
+    /// The files under `root`, by their path inside it, with their bytes.
+    private func files(under root: URL) throws -> [String: Data] {
+        let fm = FileManager.default
+        var out: [String: Data] = [:]
+        guard let paths = fm.enumerator(atPath: root.path) else { return out }
+        for case let rel as String in paths {
+            var isDir: ObjCBool = false
+            let url = root.appendingPathComponent(rel)
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue {
+                out[rel] = try Data(contentsOf: url)
+            }
+        }
+        return out
+    }
+
+    private let liveReceipt = Data("the receipt the unopened file had \u{1}\u{2}\u{3}".utf8)
+    private let packReceipt = Data("the receipt the backup brings".utf8)
+
+    /// The sample database with one receipt, `attachments/e-backup/att-backup.jpg`.
+    private func backupWithAReceipt() throws -> Data {
+        let src = FileManager.default.temporaryDirectory.appendingPathComponent("receipt-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: src) }
+        try packReceipt.write(to: src)
+        return try Pack.build(.init(
+            dbBytes: try openableBytes(),
+            attachmentFiles: [.init(id: "att-backup", relPath: "attachments/e-backup/att-backup.jpg", absPath: src)],
+            meta: .init(appVersion: "1", schemaVersion: Schema.version, exportedAt: "2026-12-14T00:00:00Z",
+                        exportedFrom: nil, rowCounts: [:]))).bytes
+    }
+
+    /// The restore that keeps a copy moves the live receipts to that copy instead of
+    /// deleting them; the live folder is then the backup's.
+    func test_aRestoreOverAFileThatCouldNotBeOpened_keepsItsReceiptsWithTheCopy() async throws {
+        let store = try storeAfterAFailedUpgrade()
+        try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
+
+        try await store.loadPack(from: try backupWithAReceipt())
+
+        let copy = try XCTUnwrap(store.keptCopies().first).name
+        XCTAssertEqual(store.keptCopies().count, 1, "the receipts folder isn't listed as a copy")
+        XCTAssertEqual(try files(under: receipts(of: copy)), ["e-live/att-live.jpg": liveReceipt],
+                       "byte for byte, where it was under attachments/")
+        XCTAssertEqual(try files(under: liveReceipts), ["e-backup/att-backup.jpg": packReceipt],
+                       "the live receipts are the backup's")
+        XCTAssertFalse(exists("attachments.bak"))
+    }
+
+    /// With no live receipts folder there is nothing to keep, and no empty folder appears.
+    func test_aCopyOfAFileWithNoReceiptsHasNoReceiptsFolder() async throws {
+        let store = try storeAfterAFailedUpgrade()
+
+        try await store.loadPack(from: try backupWithAReceipt())
+
+        let copy = try XCTUnwrap(store.keptCopies().first).name
+        XCTAssertFalse(exists(copy + ".attachments"))
+    }
+
+    /// A swap that fails after the copy was made rolls back: the receipts go back to
+    /// the live folder, beside the file they belong to.
+    func test_aFailedSwapPutsTheReceiptsBack() throws {
+        let store = try storeAfterAFailedUpgrade()
+        try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("no-such-\(UUID()).sqlite3")
+
+        XCTAssertThrowsError(try store.swapInAndProject(stagedDB: missing, stagedAttachments: nil, problems: []))
+
+        XCTAssertEqual(try files(under: liveReceipts), ["e-live/att-live.jpg": liveReceipt])
+        let copy = try XCTUnwrap(store.keptCopies().first, "the copy already made stays").name
+        XCTAssertFalse(exists(copy + ".attachments"), "and has nothing the live file still needs")
+    }
+
+    /// The other failure point: the live file can't be moved to `.bak` (here an
+    /// immutable folder sits at that name). The receipts go back there too.
+    func test_aSwapWhoseBackupOfTheLiveFileFailsPutsTheReceiptsBack() async throws {
+        let store = try storeAfterAFailedUpgrade()
+        try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
+        let bak = dir.appendingPathComponent("finch.sqlite3.bak")
+        try plantReceipt("in-the-way", Data("x".utf8), under: bak)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bak.path)
+        addTeardownBlock { [path = bak.path] in
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: path)
+        }
+
+        do {
+            try await store.loadPack(from: try backupWithAReceipt())
+            XCTFail("expected the swap to fail")
+        } catch {
+            guard case PackError.swapFailed(let why) = error, why.hasPrefix("backup live DB") else {
+                return XCTFail("expected the backup of the live file to fail, got \(error)")
+            }
+        }
+
+        XCTAssertEqual(try files(under: liveReceipts), ["e-live/att-live.jpg": liveReceipt])
+        let copy = try XCTUnwrap(store.keptCopies().first, "the copy already made stays").name
+        XCTAssertFalse(exists(copy + ".attachments"))
+        XCTAssertNil(store.dbQueue, "the file that couldn't be upgraded stays closed")
+    }
+
+    /// The move is refused like the copy: when the receipts can't be moved aside, the
+    /// restore stops before anything is replaced, and says so in the same words.
+    func test_whenTheReceiptsCannotBeMovedNothingIsReplaced() async throws {
+        let store = try storeAfterAFailedUpgrade()
+        try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
+        let fm = FileManager.default
+        try fm.setAttributes([.immutable: true], ofItemAtPath: liveReceipts.path)   // can't be renamed
+        addTeardownBlock { [path = liveReceipts.path] in
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: path)
+        }
+
+        do {
+            try await store.loadPack(from: try backupWithAReceipt())
+            XCTFail("expected the swap to stop")
+        } catch {
+            XCTAssertTrue(error is UnopenedCopies.CopyFailed, "\(error)")
+            XCTAssertEqual(RestoreWording.failure(error),
+                           "finch couldn't keep a copy of your current data, so nothing was replaced. Free up some space and try again.")
+        }
+
+        try fm.setAttributes([.immutable: false], ofItemAtPath: liveReceipts.path)
+        XCTAssertEqual(try files(under: liveReceipts), ["e-live/att-live.jpg": liveReceipt])
+        XCTAssertTrue(store.keptCopies().isEmpty, "no half-made copy is left")
+        XCTAssertNil(store.dbQueue)
+        XCTAssertFalse(exists("finch.sqlite3.bak"), "the file was never moved")
+        let q = try DatabaseQueue(path: live.path)
+        defer { try? q.close() }
+        let accounts = try await q.read {
+            try String.fetchOne($0, sql: "SELECT type FROM sqlite_master WHERE name = 'accounts'")
+        }
+        XCTAssertEqual(accounts, "view", "the live file is still the one that couldn't be upgraded")
+    }
+
+    /// The usual restore, over an open database, replaces the receipts as it always
+    /// did: the backup's are live, the old ones are gone, and nothing is kept.
+    func test_aRestoreOverAnOpenDatabaseReplacesTheReceiptsAsBefore() async throws {
+        let store = store()
+        store.bootstrap()
+        XCTAssertFalse(store.liveFileUnopened)
+        try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
+
+        try await store.loadPack(from: try backupWithAReceipt())
+
+        XCTAssertEqual(try files(under: liveReceipts), ["e-backup/att-backup.jpg": packReceipt])
+        XCTAssertFalse(exists("attachments.bak"), "the replaced receipts are dropped")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.hasPrefix(UnopenedCopies.prefix) }
+        XCTAssertEqual(leftovers, [], "no copy, and no receipts kept")
+    }
+
+    /// The cap removes a copy's receipts with it; the others keep theirs.
+    func test_theCapRemovesACopysReceiptsWithIt() async throws {
+        let store = try storeAfterAFailedUpgrade()
+        let copies = try threeCopies(oldest: Data("old".utf8))
+        for name in [copies.oldest, copies.middle, copies.newest] {
+            try plantReceipt("e/\(name.suffix(4)).jpg", Data(name.utf8), under: receipts(of: name))
+        }
+
+        try await store.loadPack(from: try backupWithAReceipt())
+
+        XCTAssertFalse(exists(copies.oldest))
+        XCTAssertFalse(exists(copies.oldest + ".attachments"), "the oldest copy's receipts go with it")
+        for name in [copies.middle, copies.newest] {
+            XCTAssertEqual(try files(under: receipts(of: name)), ["e/\(name.suffix(4)).jpg": Data(name.utf8)])
+        }
+    }
+
+    func test_deleteRemovesTheCopysReceipts_andNoOtherCopysOrTheLiveOnes() throws {
+        try Data("live".utf8).write(to: live)
+        try plantReceipt("e/live.jpg", liveReceipt, under: liveReceipts)
+        let gone = try plantCopy("20261214T000000000Z")
+        let stays = try plantCopy("20261101T000000000Z")
+        for name in [gone, stays] { try plantReceipt("e/r.jpg", Data(name.utf8), under: receipts(of: name)) }
+        let copy = try XCTUnwrap(store().keptCopies().first { $0.name == gone })
+
+        try store().deleteKeptCopy(copy)
+
+        XCTAssertFalse(exists(gone + ".attachments"))
+        XCTAssertEqual(try files(under: receipts(of: stays)), ["e/r.jpg": Data(stays.utf8)])
+        XCTAssertEqual(try files(under: liveReceipts), ["e/live.jpg": liveReceipt])
+    }
+
+    /// A copy whose receipts can't be removed stays listed, with them, so Delete can be
+    /// tried again: removing the copy first left a receipts folder nothing lists or
+    /// removes.
+    func test_whenACopysReceiptsCannotBeRemoved_theCopyStaysListed() throws {
+        let name = try plantCopy("20261214T000000000Z", sidecars: ["-wal": Data("w".utf8)])
+        try plantReceipt("e/r.jpg", Data("receipt".utf8), under: receipts(of: name))
+        let fm = FileManager.default
+        let receipt = receipts(of: name).appendingPathComponent("e/r.jpg").path
+        try fm.setAttributes([.immutable: true], ofItemAtPath: receipt)   // can't be removed
+        addTeardownBlock { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: receipt) }
+        let copy = try XCTUnwrap(store().keptCopies().first)
+
+        try? store().deleteKeptCopy(copy)
+
+        XCTAssertEqual(store().keptCopies().map(\.name), [name], "still listed, so Delete can be retried")
+        XCTAssertTrue(exists(name + "-wal"), "the listed copy keeps its -wal, so its database is complete")
+        try fm.setAttributes([.immutable: false], ofItemAtPath: receipt)
+        XCTAssertEqual(try files(under: receipts(of: name)), ["e/r.jpg": Data("receipt".utf8)])
+
+        try store().deleteKeptCopy(copy)   // the retry, now it can
+
+        XCTAssertEqual(store().keptCopies(), [])
+        XCTAssertFalse(exists(name + ".attachments"))
+        XCTAssertFalse(exists(name + "-wal"))
+    }
+
+    /// A stray receipts folder (its copy gone) takes the name: a new copy never
+    /// inherits receipts that aren't its own.
+    func test_aNewCopyIsNeverNamedAfterAStrayReceiptsFolder() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = UnopenedCopies.name(at: date, taken: [])
+        XCTAssertNotEqual(UnopenedCopies.name(at: date, taken: [first + ".attachments"]), first)
+    }
+
+    /// A copy's size on its row counts its receipts too, every file Delete would
+    /// remove, so the number matches the space Delete frees (owner's decision, #878).
+    func test_aCopysSizeCountsItsReceipts() throws {
+        let name = try plantCopy("20261214T000000000Z", Data("copy".utf8), sidecars: ["-wal": Data("w".utf8)])
+        try plantReceipt("e-1/att-1.jpg", Data("jpeg!".utf8), under: receipts(of: name))     // 5
+        try plantReceipt("e-2/deep/att-2.pdf", Data("pdf".utf8), under: receipts(of: name))  // 3
+        try plantReceipt(".hidden", Data("hh".utf8), under: receipts(of: name))              // 2: Delete removes it too
+
+        XCTAssertEqual(store().keptCopies().first?.size, 4 + 1 + 5 + 3 + 2)
+    }
+
+    /// Two receipts on two transactions, kept with a copy.
+    private func plantCopyWithReceipts(_ bytes: Data) throws -> (name: String, receipts: [String: Data]) {
+        let name = try plantCopy("20261214T000000000Z", bytes)
+        let kept = ["e-1/att-1.jpg": Data("jpeg bytes".utf8), "e-2/att-2.pdf": Data("%PDF bytes".utf8)]
+        for (rel, data) in kept { try plantReceipt(rel, data, under: receipts(of: name)) }
+        return (name, kept)
+    }
+
+    /// Exported, a kept copy carries its receipts as the pack's attachments, each
+    /// under the path it has in `attachments/` and listed in the manifest as a normal
+    /// export lists them. They're found from the folder alone.
+    func test_anExportedCopyCarriesItsReceipts() async throws {
+        let (_, kept) = try plantCopyWithReceipts(try openableBytes())
+        let copy = try XCTUnwrap(store().keptCopies().first)
+
+        let parsed = try Pack.parse(try await store().keptCopyPack(copy))
+
+        let items = parsed.manifest.attachments.items
+        XCTAssertEqual(items.map(\.relPath), ["attachments/e-1/att-1.jpg", "attachments/e-2/att-2.pdf"])
+        XCTAssertEqual(items.map(\.id), ["att-1", "att-2"], "the receipt's id, from its file name")
+        XCTAssertEqual(items.map(\.sha256), [kept["e-1/att-1.jpg"]!, kept["e-2/att-2.pdf"]!].map(Pack.sha256Hex))
+        XCTAssertEqual(parsed.manifest.attachments.count, 2)
+        XCTAssertEqual(parsed.manifest.attachments.totalBytes, kept.values.reduce(0) { $0 + $1.count })
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        XCTAssertEqual(try files(under: try Pack.extract(parsed, to: dest).attachmentsDir), kept)
+    }
+
+    /// A copy SQLite can't open at all still exports its receipts: the list never
+    /// comes from its database.
+    func test_aCopySQLiteCannotOpenStillExportsItsReceipts() async throws {
+        let (_, kept) = try plantCopyWithReceipts(Data("not a database at all".utf8))
+        let copy = try XCTUnwrap(store().keptCopies().first)
+
+        let parsed = try Pack.parse(try await store().keptCopyPack(copy))
+
+        XCTAssertEqual(Set(parsed.manifest.attachments.items.map(\.relPath)),
+                       Set(kept.keys.map { "attachments/" + $0 }))
+    }
+
+    /// Only the receipts: no hidden file the system dropped there, nothing a link
+    /// points at outside the folder, and no name a reader refuses (`..`), which would
+    /// make the whole pack unreadable.
+    func test_theExportPacksOnlyTheReceiptsFiles() async throws {
+        let (name, _) = try plantCopyWithReceipts(try openableBytes())
+        let folder = receipts(of: name)
+        try Data("finder".utf8).write(to: folder.appendingPathComponent(".DS_Store"))
+        try Data("odd".utf8).write(to: folder.appendingPathComponent("e-1/odd..jpg"))
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("outside-\(UUID().uuidString)")
+        try Data("not a receipt".utf8).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("e-1/link.jpg"),
+                                                   withDestinationURL: outside)
+        let copy = try XCTUnwrap(store().keptCopies().first)
+
+        let parsed = try Pack.parse(try await store().keptCopyPack(copy))
+
+        XCTAssertEqual(parsed.manifest.attachments.items.map(\.relPath),
+                       ["attachments/e-1/att-1.jpg", "attachments/e-2/att-2.pdf"])
+    }
+
+    /// Restoring a kept copy restores its receipts, and the copy keeps them too.
+    func test_restoringACopyRestoresItsReceipts() async throws {
+        let store = try storeAfterAFailedUpgrade()
+        let (name, kept) = try plantCopyWithReceipts(try openableBytes())
+        let copy = try XCTUnwrap(store.keptCopies().first { $0.name == name })
+
+        try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: name)
+
+        XCTAssertNotNil(store.dbQueue, "restored")
+        XCTAssertEqual(try files(under: liveReceipts), kept)
+        XCTAssertEqual(try files(under: receipts(of: name)), kept, "the copy's receipts are only read")
     }
 }

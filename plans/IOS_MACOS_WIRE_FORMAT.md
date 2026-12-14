@@ -654,6 +654,23 @@ The pack is a ZIP file with these entries, in this order:
   reader MAY ignore them, and both readers do: `parsePack`/`extractPack`
   (web) and `Pack.parse`/`Pack.extract` (iOS) never read or extract
   them. No other suffix is allowed (`Pack.dbSidecarSuffixes`).
+- **A kept copy's receipts** — a kept-copy export (#875) carries the
+  receipts kept with that copy (#878) as ordinary attachment entries
+  (row 2), listed in the manifest like any others (§4.2). iOS keeps
+  them in a folder beside the copy, laid out as `attachments/` is,
+  and lists them from that folder, never from the copy's database,
+  which may not open: each `rel_path` is `attachments/` plus the
+  file's path in the folder (the path it had live), and each `id` is
+  the file name without its extension (the attachment id in
+  `<att_id>.<ext>`). Only regular files are packed: hidden files
+  and folders, symbolic links, and anything else that isn't a plain
+  file are skipped, and so is any name containing `..`, which every
+  reader refuses as a `rel_path` (§4.4) and which would make the whole
+  pack unreadable. Readers
+  never match an item's `id` to an `entry_attachments` row (both use
+  it only to name an attachment in an error), so a pack whose ids
+  come from file names reads and imports like any other
+  (`frontend/lib/db/kept-copy-pack.test.ts`).
 
 ### §4.2 — The manifest schema
 
@@ -726,7 +743,8 @@ export interface PackManifest {
 - `attachments.sha256` — 64-character lowercase hex per file
   (line 230 validates `length === 64`).
 - `attachments.items` — sorted by `rel_path` (line 108-110) so
-  the manifest is byte-deterministic.
+  the manifest is byte-deterministic. In a kept-copy export, each
+  item's `id` comes from its file name, not a database row (§4.1).
 
 ### §4.3 — Build pipeline
 

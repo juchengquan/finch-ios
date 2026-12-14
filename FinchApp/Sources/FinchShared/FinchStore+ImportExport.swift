@@ -130,21 +130,28 @@ extension FinchStore {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// keep a copy of a live file that couldn't be opened (`UnopenedCopies`); close
-    /// live; rename live → finch.sqlite3.bak; move stagedDB → live; move staged
-    /// attachments → Application Support/attachments/; on failure roll back from
-    /// .bak and throw `PackError.swapFailed` (`UnopenedCopies.CopyFailed` when the
-    /// copy can't be made, before anything moved).
+    /// keep a copy of a live file that couldn't be opened, moving the live receipts
+    /// to it (`UnopenedCopies`); close live; rename live → finch.sqlite3.bak; move
+    /// stagedDB → live; move staged attachments → Application Support/attachments/;
+    /// on failure roll back from .bak, the receipts from the copy, and throw
+    /// `PackError.swapFailed` (`UnopenedCopies.CopyFailed` when the copy can't be
+    /// made, before anything moved).
     private func atomicSwap(stagedDB: URL, stagedAttachments: URL?, sparingKeptCopy: String?) throws {
         let fm = FileManager.default
         let live = liveDBURL
+        let dst = attachmentsRoot
         try? fm.createDirectory(at: live.deletingLastPathComponent(),
                                 withIntermediateDirectories: true)
         // Before the sidecars below are dropped: they may hold that file's last writes.
         // A copy that can't be made stops the swap, with nothing touched yet.
+        var keptReceipts: URL?
         if liveFileUnopened, fm.fileExists(atPath: live.path) {
-            do { try UnopenedCopies.keep(live, sparing: sparingKeptCopy) }
+            do { keptReceipts = try UnopenedCopies.keep(live, receipts: dst, sparing: sparingKeptCopy).receipts }
             catch { throw UnopenedCopies.CopyFailed(underlying: "\(error)") }
+        }
+        // The receipts belong to the file that stays when the swap fails.
+        func putReceiptsBack() {
+            if let kept = keptReceipts, !fm.fileExists(atPath: dst.path) { try? fm.moveItem(at: kept, to: dst) }
         }
         self.dbQueue = nil   // close the live connection before swapping the file
         // Drop stale WAL/SHM sidecars so the swapped-in DB isn't shadowed.
@@ -156,19 +163,20 @@ extension FinchStore {
                 .appendingPathComponent("finch.sqlite3.bak")
             try? fm.removeItem(at: bak)
             do { try fm.moveItem(at: live, to: bak); backup = bak }
-            catch { throw PackError.swapFailed("backup live DB: \(error)") }
+            catch { putReceiptsBack(); throw PackError.swapFailed("backup live DB: \(error)") }
         }
         do {
             try fm.moveItem(at: stagedDB, to: live)
         } catch {
             if let b = backup { try? fm.moveItem(at: b, to: live) }   // roll back
+            putReceiptsBack()
             throw PackError.swapFailed("move staged DB: \(error)")
         }
         // Replace the attachments dir with the imported pack's (the new DB owns
         // its own attachment set). Back the live dir up first and restore it if
         // the move fails, so a failed swap never just destroys existing receipts.
+        // When a copy was kept, the live dir is already with it.
         if let src = stagedAttachments, fm.fileExists(atPath: src.path) {
-            let dst = live.deletingLastPathComponent().appendingPathComponent("attachments")
             let attBak = live.deletingLastPathComponent().appendingPathComponent("attachments.bak")
             try? fm.removeItem(at: attBak)
             if fm.fileExists(atPath: dst.path) { try? fm.moveItem(at: dst, to: attBak) }
@@ -274,13 +282,25 @@ extension FinchStore {
 /// one, lost the ledger the user actually had.
 ///
 /// Named `finch.sqlite3.unopened-<UTC stamp to the millisecond>`, beside the live
-/// file, with its `-wal`/`-shm` sidecars under the same name. No swap removes them;
-/// `keepCount` are kept: the copy just made and the newest others (owner's decision,
-/// 2026-12-14: they are full ledger copies, and this state is rare).
+/// file, with its `-wal`/`-shm` sidecars under the same name, and the receipts that
+/// file had in a folder under the same name plus `.attachments` (#878), laid out as
+/// `attachments/` is. No swap removes them; `keepCount` are kept: the copy just made
+/// and the newest others (owner's decision, 2026-12-14: they are full ledger copies,
+/// and this state is rare). A copy's receipts go wherever the copy goes.
 enum UnopenedCopies {
     static let prefix = "finch.sqlite3.unopened-"
     static let keepCount = 3
     private static let sidecars = ["-wal", "-shm"]
+    static let receiptsSuffix = ".attachments"
+    /// What is stored beside a copy under its name: its sidecars and its receipts.
+    private static let companions = sidecars + [receiptsSuffix]
+    /// Everything stored under a copy's name: the file and its companions.
+    private static let suffixes = [""] + companions
+
+    /// The folder holding the receipts of the copy `name`.
+    static func receiptsFolder(of name: String, in dir: URL) -> URL {
+        dir.appendingPathComponent(name + receiptsSuffix, isDirectory: true)
+    }
 
     /// Fixed width, so the names sort in the order the copies were made.
     private static let stampFormatter: DateFormatter = {
@@ -289,10 +309,10 @@ enum UnopenedCopies {
         return f
     }()
 
-    /// The kept copies in `dir`, without their sidecars.
+    /// The kept copies in `dir`, without their sidecars or receipts.
     static func names(in dir: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
-            .filter { name in name.hasPrefix(prefix) && !sidecars.contains { name.hasSuffix($0) } }
+            .filter { name in name.hasPrefix(prefix) && !companions.contains { name.hasSuffix($0) } }
     }
 
     /// The copies beyond the newest `keep`.
@@ -300,34 +320,46 @@ enum UnopenedCopies {
         Array(names.sorted(by: >).dropFirst(max(0, keep)))
     }
 
-    /// A name for a copy made at `date` that no file in `taken` (a copy or a stray
-    /// sidecar) already has.
+    /// A name for a copy made at `date` that no file in `taken` (a copy, a stray
+    /// sidecar or receipts folder) already has.
     static func name(at date: Date, taken: Set<String>) -> String {
         var d = date
         var name = prefix + stampFormatter.string(from: d)
-        while ([""] + sidecars).contains(where: { taken.contains(name + $0) }) {
+        while suffixes.contains(where: { taken.contains(name + $0) }) {
             d += 0.001
             name = prefix + stampFormatter.string(from: d)
         }
         return name
     }
 
-    /// Copy `live` and its sidecars to a new kept copy, then keep it and the newest
-    /// `keepCount - 1` others. Throws, leaving no partial copy, when the copy can't be made: the
-    /// caller then doesn't replace the file.
+    /// Copy `live` and its sidecars to a new kept copy, move the `receipts` folder
+    /// (the live `attachments/`), when there is one, to the copy's
+    /// (`receiptsFolder(of:in:)`), then keep it and the newest `keepCount - 1` others.
+    /// The receipts are moved, not copied: on the same volume that is a rename, needing
+    /// no space. Throws, leaving no partial copy and the receipts where they were, when
+    /// either can't be done: the caller then doesn't replace the file. Returns where
+    /// the copy and its receipts went (`receipts` nil when there were none), so the
+    /// caller can put the receipts back if its swap fails.
     ///
     /// `sparing` is the copy being restored, if any: it is kept whatever its age, in
     /// place of the oldest of the others, so a failed swap can still be retried from it.
     @discardableResult
-    static func keep(_ live: URL, now: Date = Date(), sparing: String? = nil) throws -> URL {
+    static func keep(_ live: URL, receipts: URL? = nil, now: Date = Date(),
+                     sparing: String? = nil) throws -> (copy: URL, receipts: URL?) {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent()
         let name = name(at: now, taken: Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
         let copy = dir.appendingPathComponent(name)
+        var keptReceipts: URL?
         do {
             try fm.copyItem(at: live, to: copy)
             for sfx in sidecars where fm.fileExists(atPath: live.path + sfx) {
                 try fm.copyItem(atPath: live.path + sfx, toPath: copy.path + sfx)
+            }
+            if let receipts, fm.fileExists(atPath: receipts.path) {
+                let folder = receiptsFolder(of: name, in: dir)
+                try fm.moveItem(at: receipts, to: folder)
+                keptReceipts = folder
             }
         } catch {
             remove(name, in: dir)
@@ -341,7 +373,7 @@ enum UnopenedCopies {
         for old in toPrune(others.filter { $0 != spared }, keep: keepCount - 1 - (spared == nil ? 0 : 1)) {
             remove(old, in: dir)
         }
-        return copy
+        return (copy, keptReceipts)
     }
 
     /// The copy couldn't be made, so the swap was refused and nothing was replaced.
@@ -354,10 +386,22 @@ enum UnopenedCopies {
         var description: String { "UnopenedCopies.CopyFailed(\(underlying))" }
     }
 
+    /// Remove a copy, its receipts and its sidecars, in that order, each step only once
+    /// the one before is gone. A copy is what's listed, so one whose receipts couldn't
+    /// be removed, or whose removal was cut short, stays listed and can be deleted
+    /// again, instead of leaving a receipts folder nothing lists. Its sidecars go only
+    /// after the receipts, so a copy left listed still has its `-wal`: the database it
+    /// shows is complete.
     private static func remove(_ name: String, in dir: URL) {
-        for sfx in [""] + sidecars {
-            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name + sfx))
-        }
+        let fm = FileManager.default
+        let gone = { (url: URL) in !fm.fileExists(atPath: url.path) }
+        let receiptsURL = dir.appendingPathComponent(name + receiptsSuffix)
+        try? fm.removeItem(at: receiptsURL)
+        guard gone(receiptsURL) else { return }
+        let sidecarURLs = sidecars.map { dir.appendingPathComponent(name + $0) }
+        for url in sidecarURLs { try? fm.removeItem(at: url) }
+        guard sidecarURLs.allSatisfy(gone) else { return }
+        try? fm.removeItem(at: dir.appendingPathComponent(name))
     }
 
     // MARK: The Backups screens' list (#875)
@@ -366,7 +410,7 @@ enum UnopenedCopies {
     struct Copy: Identifiable, Equatable, Sendable {
         let name: String
         let keptAt: Date
-        /// The file and its sidecars.
+        /// The file, its sidecars and its receipts: everything Delete frees.
         let size: Int64
         var id: String { name }
     }
@@ -377,12 +421,27 @@ enum UnopenedCopies {
         let fm = FileManager.default
         return names(in: dir).sorted(by: >).compactMap { name in
             guard let date = stampFormatter.date(from: String(name.dropFirst(prefix.count))) else { return nil }
-            let size = ([""] + sidecars).reduce(Int64(0)) { total, sfx in
+            let files = ([""] + sidecars).reduce(Int64(0)) { total, sfx in
                 let attrs = try? fm.attributesOfItem(atPath: dir.appendingPathComponent(name + sfx).path)
                 return total + ((attrs?[.size] as? NSNumber)?.int64Value ?? 0)
             }
-            return Copy(name: name, keptAt: date, size: size)
+            return Copy(name: name, keptAt: date, size: files + receiptsSize(of: name, in: dir))
         }
+    }
+
+    /// Every regular file under a copy's receipts folder, hidden ones included, since
+    /// Delete removes them all. A symlink's target isn't counted: Delete removes the
+    /// link, not what it points at.
+    private static func receiptsSize(of name: String, in dir: URL) -> Int64 {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+        guard let walk = FileManager.default.enumerator(
+            at: receiptsFolder(of: name, in: dir), includingPropertiesForKeys: keys) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in walk {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
     }
 
     /// Not a kept copy in `dir`: never packed or deleted, so no name can reach the
@@ -394,8 +453,8 @@ enum UnopenedCopies {
     /// it first (`folded`). When SQLite can't open the copy even for that, the raw
     /// file goes in with its sidecars beside it (`Pack.BuildInput.dbSidecars`).
     /// Nothing is upgraded either way, so the manifest claims no schema version or
-    /// row counts: importers read both from the database itself. Its receipts
-    /// aren't kept with it, so the pack has none. The kept files are only read.
+    /// row counts: importers read both from the database itself. Its receipts go in
+    /// as a normal export's do (`receipts(of:in:)`). The kept files are only read.
     nonisolated static func pack(_ copy: Copy, in dir: URL, now: Date = Date()) throws -> Data {
         guard names(in: dir).contains(copy.name) else { throw NotAKeptCopy() }
         let file = dir.appendingPathComponent(copy.name)
@@ -411,12 +470,40 @@ enum UnopenedCopies {
         }
         return try Pack.build(Pack.BuildInput(
             dbBytes: dbBytes,
+            attachmentFiles: receipts(of: copy.name, in: dir),
             dbSidecars: sidecarBytes,
             meta: Pack.BuildInput.Meta(
                 appVersion: FinchCore.version, schemaVersion: "unknown",
                 exportedAt: ISO8601DateFormatter().string(from: now),
                 exportedFrom: PackManifest.ExportedFrom(device: "ios", deviceId: nil, deviceName: nil),
                 rowCounts: [:]))).bytes
+    }
+
+    /// The receipts kept with the copy `name`, as a pack's attachments. Listed from
+    /// its folder alone: the copy's database may not open, so its `entry_attachments`
+    /// rows can't be asked. Each goes in under `attachments/` plus its path in the
+    /// folder, which is the `rel_path` it had live, so an import puts it back where
+    /// the copy's rows point. Its id is its file name without the extension, the
+    /// attachment id in the name finch gives a receipt (`<entry>/<id>.<ext>`);
+    /// importers use the id only to name a receipt in an error. Only regular files:
+    /// no hidden file the system left, no link, and no path a reader would refuse
+    /// (`..`, which `Pack.parse` rejects).
+    nonisolated static func receipts(of name: String, in dir: URL) -> [Pack.BuildInput.AttachmentFile] {
+        let fm = FileManager.default
+        let folder = receiptsFolder(of: name, in: dir)
+        guard let paths = fm.enumerator(atPath: folder.path) else { return [] }
+        var files: [Pack.BuildInput.AttachmentFile] = []
+        for case let rel as String in paths {
+            let parts = rel.split(separator: "/").map(String.init)
+            guard !rel.contains(".."), !parts.contains(where: { $0.hasPrefix(".") }) else { continue }
+            let file = parts.reduce(folder) { $0.appendingPathComponent($1) }
+            guard (try? fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType) == .typeRegular
+            else { continue }
+            files.append(Pack.BuildInput.AttachmentFile(
+                id: file.deletingPathExtension().lastPathComponent,
+                relPath: Pack.attachmentsPrefix + parts.joined(separator: "/"), absPath: file))
+        }
+        return files
     }
 
     /// `file` with its `-wal` folded in (owner's decision on #875), or nil when SQLite
@@ -448,7 +535,7 @@ enum UnopenedCopies {
         }
     }
 
-    /// Remove a kept copy and its sidecars.
+    /// Remove a kept copy, its sidecars and its receipts.
     static func delete(_ copy: Copy, in dir: URL) throws {
         guard names(in: dir).contains(copy.name) else { throw NotAKeptCopy() }
         remove(copy.name, in: dir)

@@ -8975,6 +8975,16 @@
         }
       }
     },
+    "Swipe right on a backup to restore it, left to delete it. Restoring replaces all current data. Your current data couldn't be opened, so finch keeps a copy of the file instead of backing it up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右滑恢复备份，左滑删除。恢复将替换当前全部数据。当前数据无法打开，因此 finch 会保留该文件的一份副本，而不是备份。"
+          }
+        }
+      }
+    },
     "Switch Ledger": {
       "localizations": {
         "zh-Hans": {
@@ -9495,6 +9505,16 @@
         }
       }
     },
+    "This replaces all current data. Your current data couldn't be opened, so it can't be backed up the usual way. finch keeps a copy of the file instead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将替换当前全部数据。当前数据无法打开，因此无法按常规方式备份。finch 会改为保留该文件的一份副本。"
+          }
+        }
+      }
+    },
     "This replaces all current data. Your current data is backed up first, so you can restore it back.": {
       "localizations": {
         "zh-Hans": {
@@ -9531,6 +9551,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这一边"
+          }
+        }
+      }
+    },
+    "This version of finch can't open this backup. Update finch, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 finch 无法打开该备份。请更新 finch 后重试。"
           }
         }
       }
@@ -10501,6 +10531,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "finch 始终在本设备保留最新备份。打开“备份”可添加文件夹历史（数量、频率）、浏览备份并恢复较早版本。"
+          }
+        }
+      }
+    },
+    "finch couldn't keep a copy of your current data, so nothing was replaced. Free up some space and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 无法保留你当前数据的副本，因此没有替换任何内容。请释放一些空间后重试。"
           }
         }
       }

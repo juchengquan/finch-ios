@@ -113,7 +113,7 @@ struct SettingsBackupsView: View {
                 } header: {
                     Text("History")
                 } footer: {
-                    Text("Swipe right on a backup to restore it, left to delete it. Restoring replaces all current data — your current data is backed up first.")
+                    Text(RestoreWording.historyFooter(liveFileUnopened: store.liveFileUnopened))
                 }
             }
         }
@@ -131,7 +131,7 @@ struct SettingsBackupsView: View {
             titleVisibility: .visible, presenting: pendingRestore) { e in
             Button("Restore", role: .destructive) { Task { await restore(e) } }
         } message: { _ in
-            Text("This replaces all current data. Your current data is backed up first, so you can restore it back.")
+            Text(RestoreWording.confirmation(liveFileUnopened: store.liveFileUnopened))
         }
         .alert("Backup failed its integrity check", isPresented: Binding(
             get: { auditMessage != nil }, set: { if !$0 { auditMessage = nil } }),
@@ -229,7 +229,7 @@ struct SettingsBackupsView: View {
         } catch PackError.auditFailed(let problems) {
             auditMessage = String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only).")
         } catch {
-            errorMessage = i18nMessage(error)
+            errorMessage = RestoreWording.failure(error)
             Haptics.warning()
         }
     }

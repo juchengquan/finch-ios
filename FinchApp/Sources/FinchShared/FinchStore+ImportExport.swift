@@ -97,12 +97,16 @@ extension FinchStore {
             // The swap closes the live connection first and rolls the FILE back on
             // failure, but left the connection closed: the app carried on with no
             // database, every screen empty and every write refused, until relaunch.
-            // Reopen what is there now — the rolled-back live database.
-            self.dbQueue = try? DatabaseQueue(path: liveDBURL.path)
+            // Reopen what is there now — the rolled-back live database. Unless that is
+            // the file that couldn't be upgraded: `bootstrap` left it closed so nothing
+            // operates on a schema in an unknown state, and a failed swap mustn't
+            // open it either.
+            if !liveFileUnopened { self.dbQueue = try? DatabaseQueue(path: liveDBURL.path) }
             throw error
         }
         let live = try DatabaseQueue(path: liveDBURL.path)
         self.dbQueue = live
+        self.liveFileUnopened = false
         self.auditProblems = problems
         self.ledgers = (try? Projection.ledgers(dbQueue: live)) ?? []
         // didSet on activeLedgerId re-projects accounts/txns/budgets.
@@ -118,14 +122,22 @@ extension FinchStore {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// close live; rename live → finch.sqlite3.bak.<unix-ts>; move stagedDB →
-    /// live; move staged attachments → Application Support/attachments/; on
-    /// failure roll back from .bak and throw `PackError.swapFailed`.
+    /// keep a copy of a live file that couldn't be opened (`UnopenedCopies`); close
+    /// live; rename live → finch.sqlite3.bak; move stagedDB → live; move staged
+    /// attachments → Application Support/attachments/; on failure roll back from
+    /// .bak and throw `PackError.swapFailed` (`UnopenedCopies.CopyFailed` when the
+    /// copy can't be made, before anything moved).
     private func atomicSwap(stagedDB: URL, stagedAttachments: URL?) throws {
         let fm = FileManager.default
         let live = liveDBURL
         try? fm.createDirectory(at: live.deletingLastPathComponent(),
                                 withIntermediateDirectories: true)
+        // Before the sidecars below are dropped: they may hold that file's last writes.
+        // A copy that can't be made stops the swap, with nothing touched yet.
+        if liveFileUnopened, fm.fileExists(atPath: live.path) {
+            do { try UnopenedCopies.keep(live) }
+            catch { throw UnopenedCopies.CopyFailed(underlying: "\(error)") }
+        }
         self.dbQueue = nil   // close the live connection before swapping the file
         // Drop stale WAL/SHM sidecars so the swapped-in DB isn't shadowed.
         for sfx in ["-wal", "-shm"] { try? fm.removeItem(at: URL(fileURLWithPath: live.path + sfx)) }
@@ -242,6 +254,93 @@ extension FinchStore {
             let abs = rel.split(separator: "/").reduce(dir) { $0.appendingPathComponent(String($1)) }
             guard fm.fileExists(atPath: abs.path) else { return nil }
             return Pack.BuildInput.AttachmentFile(id: id, relPath: rel, absPath: abs)
+        }
+    }
+}
+
+
+/// Copies of a database file that couldn't be opened or upgraded, kept when a
+/// restore or import replaces it. That file has no safety backup (with nothing open
+/// there is nothing to back up from) and the swap's single `finch.sqlite3.bak` is
+/// overwritten by the next one, so without this a second restore, or the wrong
+/// one, lost the ledger the user actually had.
+///
+/// Named `finch.sqlite3.unopened-<UTC stamp to the millisecond>`, beside the live
+/// file, with its `-wal`/`-shm` sidecars under the same name. No swap removes them;
+/// `keepCount` are kept: the copy just made and the newest others (owner's decision,
+/// 2026-12-14: they are full ledger copies, and this state is rare).
+enum UnopenedCopies {
+    static let prefix = "finch.sqlite3.unopened-"
+    static let keepCount = 3
+    private static let sidecars = ["-wal", "-shm"]
+
+    /// Fixed width, so the names sort in the order the copies were made.
+    private static let stampFormatter: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyyMMdd'T'HHmmssSSS'Z'"
+        return f
+    }()
+
+    /// The kept copies in `dir`, without their sidecars.
+    static func names(in dir: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+            .filter { name in name.hasPrefix(prefix) && !sidecars.contains { name.hasSuffix($0) } }
+    }
+
+    /// The copies beyond the newest `keep`.
+    static func toPrune(_ names: [String], keep: Int) -> [String] {
+        Array(names.sorted(by: >).dropFirst(max(0, keep)))
+    }
+
+    /// A name for a copy made at `date` that no file in `taken` (a copy or a stray
+    /// sidecar) already has.
+    static func name(at date: Date, taken: Set<String>) -> String {
+        var d = date
+        var name = prefix + stampFormatter.string(from: d)
+        while ([""] + sidecars).contains(where: { taken.contains(name + $0) }) {
+            d += 0.001
+            name = prefix + stampFormatter.string(from: d)
+        }
+        return name
+    }
+
+    /// Copy `live` and its sidecars to a new kept copy, then keep it and the newest
+    /// `keepCount - 1` others. Throws, leaving no partial copy, when the copy can't be made: the
+    /// caller then doesn't replace the file.
+    @discardableResult
+    static func keep(_ live: URL, now: Date = Date()) throws -> URL {
+        let fm = FileManager.default
+        let dir = live.deletingLastPathComponent()
+        let name = name(at: now, taken: Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
+        let copy = dir.appendingPathComponent(name)
+        do {
+            try fm.copyItem(at: live, to: copy)
+            for sfx in sidecars where fm.fileExists(atPath: live.path + sfx) {
+                try fm.copyItem(atPath: live.path + sfx, toPath: copy.path + sfx)
+            }
+        } catch {
+            remove(name, in: dir)
+            throw error
+        }
+        // The new copy is never a candidate: with the clock moved back, older copies
+        // can carry later stamps and would otherwise outrank it.
+        for old in toPrune(names(in: dir).filter { $0 != name }, keep: keepCount - 1) { remove(old, in: dir) }
+        return copy
+    }
+
+    /// The copy couldn't be made, so the swap was refused and nothing was replaced.
+    /// Its own type rather than `PackError.swapFailed`, so every screen can say that
+    /// in plain words (`RestoreWording.failure`); `LocalizedError` covers the import
+    /// button, which shows `localizedDescription` for errors that aren't `PackError`.
+    struct CopyFailed: LocalizedError, CustomStringConvertible {
+        let underlying: String
+        var errorDescription: String? { RestoreWording.failure(self) }
+        var description: String { "UnopenedCopies.CopyFailed(\(underlying))" }
+    }
+
+    private static func remove(_ name: String, in dir: URL) {
+        for sfx in [""] + sidecars {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name + sfx))
         }
     }
 }

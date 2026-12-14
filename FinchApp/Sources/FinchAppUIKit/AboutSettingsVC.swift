@@ -214,7 +214,7 @@ final class AboutSettingsVC: UIViewController {
                 guard await self.gate.confirmSensitive() else { return }
                 await AutoBackupManager.shared.flush()   // the data being replaced, kept as Latest
                 do { try self.store.forceImportCurrentPack() }
-                catch { self.presentImportError(i18nMessage(error)) }
+                catch { self.presentImportError(RestoreWording.failure(error)) }
             }
         })
         present(alert, animated: true)

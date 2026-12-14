@@ -67,6 +67,11 @@ public final class FinchStore: ObservableObject {
     /// write that fails after its sheet has closed (a receipt picked in the Add
     /// sheet), which has nowhere else to be shown.
     @Published public internal(set) var dataError: String?
+    /// The database file on disk couldn't be opened or upgraded at launch, so nothing
+    /// is open: the safety backup has nothing to write, and a restore or import keeps
+    /// a copy of the file instead (`UnopenedCopies`) before replacing it. Set by
+    /// `bootstrap`, cleared once a swapped-in database opens.
+    @Published public internal(set) var liveFileUnopened = false
 
     // Shared with the ImportExport / ViewHelpers extensions (hence internal).
     var dbQueue: DatabaseQueue? {
@@ -158,6 +163,7 @@ public final class FinchStore: ObservableObject {
             at: liveDBURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let live = try? DatabaseQueue(path: liveDBURL.path) else {
             dataError = String(localized: "Couldn't open the finch database.")
+            liveFileUnopened = true
             return
         }
         do {
@@ -173,9 +179,13 @@ public final class FinchStore: ObservableObject {
             // swaps without it; `MigrationFailedTests` walks the Backups screen's
             // steps), so the message may send people there.
             dataError = String(localized: "finch couldn't upgrade your data (\(error.localizedDescription)). Don't delete the app, because that erases your data. Restore a backup in Settings › Backup & Sync › Backups, or update finch.")
+            liveFileUnopened = true
             return
         }
         self.dbQueue = live
+        // `bootstrap` runs again while nothing is open (App Intents call it on the
+        // shared store); a file that opens this time is no longer the unopened one.
+        self.liveFileUnopened = false
         sweepUndoLeftovers()
         if (try? Projection.ledgers(dbQueue: live))?.isEmpty ?? true {
             #if targetEnvironment(simulator)

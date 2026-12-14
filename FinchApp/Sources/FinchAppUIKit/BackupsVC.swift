@@ -85,6 +85,15 @@ final class BackupsVC: UIViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.applySnapshot() }
             .store(in: &cancellables)
+        // The history footer says whether the current data is backed up first, which
+        // changes once a restore replaces a file that couldn't be opened. Footers
+        // aren't reconfigured with the items, so reload that section's.
+        store.$liveFileUnopened
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reloadHistoryFooter() }
+            .store(in: &cancellables)
     }
 
     // MARK: Collection view
@@ -250,7 +259,7 @@ final class BackupsVC: UIViewController {
                     : String(localized: "Pick an iCloud Drive folder to keep a browsable history off-device and share it across your devices.")
             case .history:
                 cfg.text = self.entryByID.isEmpty ? nil
-                    : String(localized: "Swipe right on a backup to restore it, left to delete it. Restoring replaces all current data — your current data is backed up first.")
+                    : RestoreWording.historyFooter(liveFileUnopened: self.store.liveFileUnopened)
             }
             view.contentConfiguration = cfg
         }
@@ -313,6 +322,13 @@ final class BackupsVC: UIViewController {
         dataSource.apply(snap, animatingDifferences: false)
     }
 
+    private func reloadHistoryFooter() {
+        var snap = dataSource.snapshot()
+        guard snap.sectionIdentifiers.contains(.history) else { return }
+        snap.reloadSections([.history])
+        dataSource.apply(snap, animatingDifferences: false)
+    }
+
     // MARK: Folder picking
 
     /// SwiftUI's `.fileImporter(allowedContentTypes: [.folder])`.
@@ -356,7 +372,7 @@ final class BackupsVC: UIViewController {
     private func confirmRestore(_ entry: BackupEntry) {
         let sheet = UIAlertController(
             title: String(localized: "Restore the backup from \(Self.full(entry.date))?"),
-            message: String(localized: "This replaces all current data. Your current data is backed up first, so you can restore it back."),
+            message: RestoreWording.confirmation(liveFileUnopened: store.liveFileUnopened),
             preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: String(localized: "Restore"), style: .destructive) { [weak self] _ in
             Task { await self?.restore(entry) }
@@ -395,7 +411,7 @@ final class BackupsVC: UIViewController {
             presentError(String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only)."),
                          title: String(localized: "Backup failed its integrity check"))
         } catch {
-            presentError(i18nMessage(error), title: String(localized: "Restore failed"))
+            presentError(RestoreWording.failure(error), title: String(localized: "Restore failed"))
             Haptics.warning()
         }
     }

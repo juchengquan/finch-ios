@@ -47,7 +47,7 @@ struct ImportButton: View {
                     importError = ImportError(
                         message: "\(problems.count) audit problem(s). Use Settings › About › Force import to override (iOS only).")
                 } catch let e as PackError {
-                    importError = ImportError(message: String(describing: e))
+                    importError = ImportError(message: RestoreWording.failure(e))
                 } catch {
                     importError = ImportError(message: error.localizedDescription)
                 }

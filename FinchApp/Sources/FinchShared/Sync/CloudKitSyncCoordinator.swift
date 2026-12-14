@@ -29,6 +29,17 @@ public enum SyncPreferences {
     }
 }
 
+/// The one flag that offers row-level sync. OFF: sync records carry no protocol
+/// version, and a device drops for good any synced change it doesn't recognise
+/// (an unknown action is marked applied, down-sync drops unknown columns), so two
+/// devices on different app versions would quietly lose data. While it is off,
+/// neither settings screen shows the switch or its status rows, and a stored "on"
+/// from an earlier build does not start sync. Turn it back on only once sync can
+/// tell app versions apart (#863, part of #861).
+public enum CloudKitSyncFeature {
+    public static let isOffered = false
+}
+
 /// The canonical tables row-level sync mirrors — every shared table except
 /// `app_state` (per-device prefs: display currency, sync flag, …). Pure/derived.
 public enum CloudKitBootstrap {
@@ -55,7 +66,10 @@ public struct SyncStatus: Equatable, Sendable {
 public final class CloudKitSyncCoordinator: ObservableObject {
     public static let shared = CloudKitSyncCoordinator()
 
-    @Published public private(set) var enabled = SyncPreferences.enabled
+    /// Whether this coordinator offers sync at all (`CloudKitSyncFeature.isOffered`;
+    /// injectable for tests). The settings screens read it to show or hide the section.
+    public let isOffered: Bool
+    @Published public private(set) var enabled: Bool
     @Published public private(set) var status = SyncStatus.idle
     @Published public private(set) var isBootstrapping = false
     @Published public private(set) var isSyncing = false   // an active push/pull is in flight
@@ -64,6 +78,14 @@ public final class CloudKitSyncCoordinator: ObservableObject {
     /// True while replaying a REMOTE mutation through the chokepoint, so the
     /// resulting `apply` doesn't re-enqueue it as a local change (echo guard).
     public private(set) var isReplaying = false
+
+    init(isOffered: Bool = CloudKitSyncFeature.isOffered) {
+        self.isOffered = isOffered
+        // Not offered → never enabled, so `start()` doesn't resume and local writes
+        // don't enqueue, whatever an earlier build stored. The stored setting is
+        // left as it was.
+        enabled = isOffered && SyncPreferences.enabled
+    }
 
     /// Launch hook. Refresh account availability; if sync was left ON, resume the
     /// daemon. No-op without an account.

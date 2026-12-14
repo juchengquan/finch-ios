@@ -148,7 +148,7 @@ enum LaunchSequence {
 
         AutoBackupManager.shared.configure(store: store)      // Phase 5
         ICloudSync.shared.start()                             // Phase 5: iCloud Drive sync
-        await CloudKitSyncCoordinator.shared.start()          // Phase 8: row-level sync (scaffold; inert without an iCloud account)
+        await CloudKitSyncCoordinator.shared.start()          // Phase 8: row-level sync (scaffold; inert without an iCloud account, and while CloudKitSyncFeature.isOffered is off)
         await PendingAttachmentImporter.importPending(into: store)  // Phase 6.5: import shared receipts
     }
 

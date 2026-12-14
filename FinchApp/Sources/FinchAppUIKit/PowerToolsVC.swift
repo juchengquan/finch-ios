@@ -6,7 +6,9 @@ import FinchCore
 
 /// Phase 2, screen 13: `SettingsPowerToolsView` converted to UIKit.
 ///
-/// Settings › Experimental Labs — Rules, plus the CloudKit sync scaffold.
+/// Settings › Experimental Labs — Rules, plus the CloudKit sync scaffold. The sync
+/// section is hidden while `CloudKitSyncFeature.isOffered` is off (#863), leaving
+/// Rules alone; everything below describes it as it is when offered.
 ///
 /// Unlike the screens converted so far, almost every row here is CONDITIONAL on
 /// live coordinator state: the progress row appears while bootstrapping or syncing,
@@ -22,8 +24,18 @@ import FinchCore
 final class PowerToolsVC: UIViewController {
 
     private let store = FinchStore.shared
-    private let cloudSync = CloudKitSyncCoordinator.shared
+    private let cloudSync: CloudKitSyncCoordinator
     private var cancellables = Set<AnyCancellable>()
+
+    /// `nil` → the shared coordinator. (Not a `.shared` default argument: those are
+    /// evaluated outside the main actor.)
+    init(cloudSync: CloudKitSyncCoordinator? = nil) {
+        self.cloudSync = cloudSync ?? .shared
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private enum SectionID: Hashable { case rules, sync }
 
@@ -193,15 +205,18 @@ final class PowerToolsVC: UIViewController {
         snap.appendSections([.rules])
         snap.appendItems([Self.rulesID], toSection: .rules)
 
-        snap.appendSections([.sync])
-        var items = [Self.toggleID]
-        if cloudSync.isBootstrapping || cloudSync.isSyncing { items.append(Self.progressID) }
-        if cloudSync.enabled {
-            items += [Self.statusID, Self.pendingID, Self.lastSyncID]
-            if cloudSync.status.lastError != nil { items.append(Self.errorID) }
-            items.append(Self.resyncID)
+        // Hidden until sync can tell app versions apart — see `CloudKitSyncFeature`.
+        if cloudSync.isOffered {
+            snap.appendSections([.sync])
+            var items = [Self.toggleID]
+            if cloudSync.isBootstrapping || cloudSync.isSyncing { items.append(Self.progressID) }
+            if cloudSync.enabled {
+                items += [Self.statusID, Self.pendingID, Self.lastSyncID]
+                if cloudSync.status.lastError != nil { items.append(Self.errorID) }
+                items.append(Self.resyncID)
+            }
+            snap.appendItems(items, toSection: .sync)
         }
-        snap.appendItems(items, toSection: .sync)
 
         // Every one of these rows displays live coordinator state under a fixed
         // identifier, so a pending-count change or a new timestamp would otherwise

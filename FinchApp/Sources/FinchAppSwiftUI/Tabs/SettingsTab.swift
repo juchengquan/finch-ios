@@ -15,7 +15,8 @@ enum SettingsDrill: String, Identifiable {
 /// notifications, security), **Ledger** (categories, tags — per-ledger),
 /// **Shared** (merchants, currencies — global, one set across every ledger),
 /// **Data** (backup & sync), an unlabeled **Experimental Labs** row (formerly
-/// "Power Tools"; holds Rules + the CloudKit sync scaffold), plus an **About**
+/// "Power Tools"; holds Rules, plus the CloudKit sync scaffold while
+/// `CloudKitSyncFeature.isOffered` is on — hidden today), plus an **About**
 /// drill-in (version info + the former Advanced diagnostics).
 /// Ledger switching, Manage ledgers, and display currency live in the Ledger
 /// screen (the top-left corner control) now, so they're not duplicated here.
@@ -167,8 +168,8 @@ struct SettingsRootList: View {
 /// portable: local/iCloud-Drive backups and the `.finch` pack / CSV
 /// import-export buttons (merged from the former Import & Export page).
 /// CloudKit live sync moved to Experimental Labs — it's inert scaffold
-/// (unprovisioned container) and under reconsideration, so it shouldn't sit
-/// beside the always-working backups.
+/// (unprovisioned container), hidden while `CloudKitSyncFeature.isOffered` is
+/// off, so it shouldn't sit beside the always-working backups.
 struct SettingsBackupSyncView: View {
     @EnvironmentObject private var store: FinchStore
     @StateObject private var backups = AutoBackupManager.shared
@@ -205,10 +206,16 @@ struct SettingsBackupSyncView: View {
 
 /// Settings › Experimental Labs (formerly "Power Tools") — power-user / beta
 /// features: Rules, plus the CloudKit sync scaffold (moved out of Backup &
-/// Sync while it's inert/under reconsideration).
+/// Sync while it's inert/under reconsideration). The sync section is hidden while
+/// `CloudKitSyncFeature.isOffered` is off (#863).
 struct SettingsPowerToolsView: View {
     @EnvironmentObject private var store: FinchStore
-    @StateObject private var cloudSync = CloudKitSyncCoordinator.shared
+    @StateObject private var cloudSync: CloudKitSyncCoordinator
+
+    /// `nil` → the shared coordinator (see `PowerToolsVC.init`).
+    init(cloudSync: CloudKitSyncCoordinator? = nil) {
+        _cloudSync = StateObject(wrappedValue: cloudSync ?? .shared)
+    }
 
     var body: some View {
         List {
@@ -216,31 +223,34 @@ struct SettingsPowerToolsView: View {
                 NavigationLink("Rules") { RulesManagerView() }
             }
 
-            Section {
-                Toggle("Sync across devices (iCloud)", isOn: Binding(
-                    get: { cloudSync.enabled },
-                    set: { on in Task { await cloudSync.setEnabled(on, store: store) } })).switchOnlyToggles()
-                if cloudSync.isBootstrapping {
-                    HStack { ProgressView(); Text("Setting up iCloud sync…").foregroundStyle(.secondary) }
-                } else if cloudSync.isSyncing {
-                    HStack { ProgressView(); Text("Syncing…").foregroundStyle(.secondary) }
-                }
-                if cloudSync.enabled {
-                    LabeledContent("Status", value: cloudSync.status.accountAvailable
-                                   ? String(localized: "Subscribed to \(cloudSync.status.subscribedLedgers) ledgers")
-                                   : String(localized: "iCloud account required"))
-                    LabeledContent("Pending changes", value: "\(cloudSync.status.pendingChanges)")
-                    LabeledContent("Last sync", value: cloudSync.status.lastSyncAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppDate.h24Locale)) ?? "—")
-                    if let err = cloudSync.status.lastError {
-                        Text(err).foregroundStyle(.red).font(.caption)
+            // Hidden until sync can tell app versions apart — see `CloudKitSyncFeature`.
+            if cloudSync.isOffered {
+                Section {
+                    Toggle("Sync across devices (iCloud)", isOn: Binding(
+                        get: { cloudSync.enabled },
+                        set: { on in Task { await cloudSync.setEnabled(on, store: store) } })).switchOnlyToggles()
+                    if cloudSync.isBootstrapping {
+                        HStack { ProgressView(); Text("Setting up iCloud sync…").foregroundStyle(.secondary) }
+                    } else if cloudSync.isSyncing {
+                        HStack { ProgressView(); Text("Syncing…").foregroundStyle(.secondary) }
                     }
-                    Button("Resync ledger") { Task { await cloudSync.resync(store: store) } }
-                        .disabled(!cloudSync.status.accountAvailable)
+                    if cloudSync.enabled {
+                        LabeledContent("Status", value: cloudSync.status.accountAvailable
+                                       ? String(localized: "Subscribed to \(cloudSync.status.subscribedLedgers) ledgers")
+                                       : String(localized: "iCloud account required"))
+                        LabeledContent("Pending changes", value: "\(cloudSync.status.pendingChanges)")
+                        LabeledContent("Last sync", value: cloudSync.status.lastSyncAt?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppDate.h24Locale)) ?? "—")
+                        if let err = cloudSync.status.lastError {
+                            Text(err).foregroundStyle(.red).font(.caption)
+                        }
+                        Button("Resync ledger") { Task { await cloudSync.resync(store: store) } }
+                            .disabled(!cloudSync.status.accountAvailable)
+                    }
+                } header: {
+                    Text("Sync")
+                } footer: {
+                    Text("Row-level live sync over iCloud (CloudKit). Scaffold — the network layer activates once the CloudKit container is provisioned; without an iCloud account it stays inactive. Your data is always exportable as a .finch file.")
                 }
-            } header: {
-                Text("Sync")
-            } footer: {
-                Text("Row-level live sync over iCloud (CloudKit). Scaffold — the network layer activates once the CloudKit container is provisioned; without an iCloud account it stays inactive. Your data is always exportable as a .finch file.")
             }
         }
         .navigationTitle("Experimental Labs")

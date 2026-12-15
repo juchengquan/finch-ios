@@ -70,6 +70,9 @@ struct FinchApp: App {
                     Task { await AutoBackupManager.shared.backupIfDue() }   // Phase 5: throttled backup before kill (local daily, folder per frequency)
                 case .active:
                     gate.didBecomeActive()
+                    // A launch that found the ledger locked by another process tries
+                    // again (version-checks design §2.1.1).
+                    store.retryBusyLaunchOnForeground(isLocked: gate.isLocked)
                     // Daily FX refresh (Frankfurter) — lock-gated like Spotlight below.
                     if !gate.isLocked { Task { await RateAutoUpdater.refreshIfDue(store: store) } }
                     // A scheduled occurrence may have fallen due while backgrounded.
@@ -97,7 +100,7 @@ struct FinchApp: App {
                 if !locked { Task { await store.autoPostDueScheduled() } }
             }
             // Surface a non-recoverable load/migration/projection failure.
-            .alert("Data problem", isPresented: Binding(
+            .alert(RestoreWording.dataErrorTitle(store), isPresented: Binding(
                 get: { store.dataError != nil },
                 set: { if !$0 { store.dataError = nil } })) {
                 Button("OK", role: .cancel) {}

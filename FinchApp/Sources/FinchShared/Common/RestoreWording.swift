@@ -38,8 +38,69 @@ enum RestoreWording {
         if error is UnopenedCopies.CopyFailed {
             return String(localized: "finch couldn't keep a copy of your current data, so nothing was replaced. Free up some space and try again.")
         }
+        if let refused = error as? ImportRefused {
+            return importRefusal(refused.refusal)
+        }
         return i18nMessage(error)
     }
+
+    // MARK: The version checks (#892)
+
+    /// Why the ledger on this device wasn't opened at launch (version-checks design
+    /// §2.3). Each one says that nothing in it has changed (owner, 2026-12-15): finch
+    /// only read it.
+    static func launchRefusal(_ refusal: VersionProbe.Refusal) -> String {
+        switch refusal {
+        case .needsNewerApp:
+            return String(localized: "This ledger was saved by a newer version of finch. Update finch to open it. Nothing in it has been changed.")
+        case .predatesDoubleEntry:
+            return String(localized: "This ledger is from an early version of finch that this version can't open. Restore a backup to carry on. Nothing in it has been changed.")
+        case .unreadableVersion, .noLedger, .busy:
+            // A live file is never `noLedger` (no file is a new ledger) and busy is
+            // not a refusal (`bootstrap`); worded anyway, as the closest case.
+            return String(localized: "finch can't tell which version this ledger needs, so it hasn't opened it. Update finch, or restore a backup. Nothing in it has been changed.")
+        }
+    }
+
+    /// Why a backup, a file or a kept copy wasn't imported (design §2.4). The ledger
+    /// on this device is as it was, and each one says so.
+    static func importRefusal(_ refusal: VersionProbe.Refusal) -> String {
+        switch refusal {
+        case .needsNewerApp:
+            return String(localized: "This backup was saved by a newer version of finch. Update finch to import it. Your ledger wasn't replaced, and nothing in it has been changed.")
+        case .noLedger:
+            return String(localized: "This file has no ledger in it. Your ledger wasn't replaced, and nothing in it has been changed.")
+        case .busy:
+            return String(localized: "finch is busy with this ledger. Try again in a moment. Your ledger wasn't replaced, and nothing in it has been changed.")
+        case .predatesDoubleEntry:
+            return String(localized: "This backup is from an early version of finch that this version can't import. Your ledger wasn't replaced, and nothing in it has been changed.")
+        case .unreadableVersion:
+            return String(localized: "finch can't tell which version this backup needs, so it hasn't imported it. Your ledger wasn't replaced, and nothing in it has been changed.")
+        }
+    }
+
+    /// The title of the alert that shows `dataError`: "Update finch" while it is
+    /// the launch refusal of a ledger a newer finch saved (owner, 2026-12-15),
+    /// "Data problem" for everything else.
+    /// `message` is the one being shown, when the caller has it; else `dataError`.
+    @MainActor static func dataErrorTitle(_ store: FinchStore, message: String? = nil) -> String {
+        if let refusal = store.liveFileRefusal, case .needsNewerApp = refusal,
+           (message ?? store.dataError) == launchRefusal(refusal) {
+            return String(localized: "Update finch")
+        }
+        return String(localized: "Data problem")
+    }
+
+    /// The Backups screens' row for the ledger this version refused, shown only then.
+    static var exportRefusedRow: String { String(localized: "Export a copy") }
+
+    static var exportRefusedFooter: String {
+        String(localized: "This version of finch can't open the ledger on this device. Export a copy to keep it safe, or to open it in a newer version of finch.")
+    }
+
+    /// Database info: the newest ledger version this build reads, so you can tell
+    /// which of your devices has the newest finch (design §2.5, open question 15).
+    static var readsUpToLabel: String { String(localized: "Reads up to") }
 
     // MARK: The kept copies (#875)
 
@@ -54,6 +115,14 @@ enum RestoreWording {
     /// A row: the date the copy was kept, already formatted.
     static func keptCopyRow(keptOn date: String) -> String {
         String(localized: "Couldn't be opened, kept on \(date)")
+    }
+
+    /// A copy of a ledger a newer finch saved: never removed to make room
+    /// (design §2.3), so it says why it is there.
+    static func keptCopyRow(_ copy: UnopenedCopies.Copy, keptOn date: String) -> String {
+        copy.needsNewerApp
+            ? String(localized: "Saved by a newer finch, kept on \(date)")
+            : keptCopyRow(keptOn: date)
     }
 
     static func keptCopyRestoreTitle(keptOn date: String) -> String {

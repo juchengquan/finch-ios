@@ -740,7 +740,14 @@ export interface PackManifest {
   exporter never upgraded the database, so it can't vouch for its
   version. Readers take the version from the database itself
   (`db_metadata.schema_version`, after the import's own upgrade) and
-  never from this field.
+  never from this field. **iOS/macOS** read it **before any upgrade**:
+  the version check runs on the unpacked database before
+  `Migrations.runAll` and refuses one this build can't read (design
+  §1.5, §2.2). The iOS/macOS **Export a copy** of a live database the
+  version check refused (design §2.3) is an as-is export too, and
+  every iOS/macOS as-is pack's `pack_format_version` is the one the
+  database inside calls for, by the rule above, or `'2'` when it can't
+  be read at all.
 - `min_reader_version` — string, optional. Copied from the exported
   database's `db_metadata.min_reader_version`; omitted when it has
   none, and for an as-is export. The database is authoritative: this

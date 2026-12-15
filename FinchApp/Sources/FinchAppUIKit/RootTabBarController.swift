@@ -334,7 +334,7 @@ final class RootTabBarController: UITabBarController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] message in
                 guard let self, let message, !message.isEmpty else { return }
-                let alert = UIAlertController(title: String(localized: "Data problem"),
+                let alert = UIAlertController(title: RestoreWording.dataErrorTitle(self.store, message: message),
                                               message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel) { _ in
                     self.store.dataError = nil

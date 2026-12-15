@@ -410,6 +410,8 @@ struct SettingsAboutView: View {
                 LabeledContent("Filename", value: store.dbInfo.filename)
                 LabeledContent("Size", value: store.dbInfo.formattedSize)
                 LabeledContent("Schema version", value: store.dbInfo.schemaVersion)
+                // The newest ledger version this build reads (#892).
+                LabeledContent(RestoreWording.readsUpToLabel, value: Schema.version)
                 LabeledContent("Last imported", value: store.dbInfo.lastImportedAtDisplay)
                 ForEach(store.dbInfo.rowCountsOrdered, id: \.0) { name, count in
                     LabeledContent(name, value: "\(count)")

@@ -13,12 +13,17 @@ final class MigrationFailedTests: XCTestCase {
 
     /// A real SQLite file the upgrade can't finish: `accounts` is a VIEW, so the
     /// schema's indexes on that table can't be built and `Migrations.runAll` throws.
+    /// It has a table too: one without any is no ledger at all, and the version check
+    /// refuses it as an import before the upgrade is tried (#892).
     private func plantUnupgradableDatabase(at url: URL) throws {
         Self.removeDatabase(at: url)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let q = try DatabaseQueue(path: url.path)
-        try q.write { try $0.execute(sql: "CREATE VIEW accounts AS SELECT 1 AS id") }
+        try q.write {
+            try $0.execute(sql: "CREATE TABLE notes (body TEXT)")
+            try $0.execute(sql: "CREATE VIEW accounts AS SELECT 1 AS id")
+        }
         try q.close()
     }
 

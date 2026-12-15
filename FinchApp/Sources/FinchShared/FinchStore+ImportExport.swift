@@ -55,13 +55,31 @@ extension FinchStore {
         let problems: [Audit.AuditProblem]
     }
 
-    /// Import steps 1–4, touching nothing the store owns.
+    /// Import steps 1–4, touching nothing the store owns. Every import path comes
+    /// through here: a file import, a Backups restore, a kept copy's restore, and the
+    /// pack Force import swaps in later. A refused pack throws `ImportRefused` before
+    /// anything opens its database for writing, and leaves nothing staged.
     nonisolated static func stage(_ data: Data) throws -> StagedPack {
-        // 1. parse + 2. extract to a staging dir.
+        // 1. parse, then the manifest's claim: a pack that says it needs a newer
+        //    finch is refused before anything is unpacked (design §2.2).
         let parsed = try Pack.parse(data)
+        if case .refuse(let refusal) = manifestCheck(parsed.manifest) { throw ImportRefused(refusal: refusal) }
+
+        // 2. extract to a staging dir, removed unless the pack is staged.
         let staging = FileManager.default.temporaryDirectory
             .appendingPathComponent("import-staging/\(UUID().uuidString)")
+        var staged = false
+        defer { if !staged { try? FileManager.default.removeItem(at: staging) } }
         let extracted = try Pack.extract(parsed, to: staging)
+
+        // 2b. the version check on the database itself, read-only, with the
+        //     manifest's claim: the stricter wins (design §1.1, §2.1).
+        //     A database SQLite can't open at all fails as it always has.
+        switch versionCheck(at: extracted.dbPath, purpose: .import, manifest: parsed.manifest) {
+        case .failure(let error): throw PackError.migrationFailed("probe: \(error)")
+        case .success(.refuse(let refusal)): throw ImportRefused(refusal: refusal)
+        case .success(.admit): break
+        }
 
         // 3. open staged DB + migrate.
         let stagedQueue: DatabaseQueue
@@ -74,8 +92,17 @@ extension FinchStore {
 
         // 4. audit. The gate itself is the caller's: a rejected pack is kept.
         let problems = try Audit.run(on: stagedQueue)
+        staged = true
         return StagedPack(dbPath: extracted.dbPath, attachmentsDir: extracted.attachmentsDir,
                           problems: problems)
+    }
+
+    /// The manifest's `min_reader_version` alone, before the pack is unpacked. Only a
+    /// version counts; an absent field or `"unknown"` is no claim (design §1.5).
+    nonisolated static func manifestCheck(_ manifest: PackManifest) -> VersionProbe.Admission {
+        guard let claimed = manifest.minReaderVersion, VersionProbe.isISOVersion(claimed),
+              claimed > Schema.version else { return .admit }
+        return .refuse(.needsNewerApp(floor: claimed))
     }
 
     /// D7 — iOS-only override: swap the RETAINED rejected pack's staged DB into
@@ -115,6 +142,7 @@ extension FinchStore {
         let live = try DatabaseQueue(path: liveDBURL.path)
         self.dbQueue = live
         self.liveFileUnopened = false
+        self.liveFileRefusal = nil
         self.auditProblems = problems
         self.ledgers = (try? Projection.ledgers(dbQueue: live)) ?? []
         // didSet on activeLedgerId re-projects accounts/txns/budgets.
@@ -146,7 +174,13 @@ extension FinchStore {
         // A copy that can't be made stops the swap, with nothing touched yet.
         var keptReceipts: URL?
         if liveFileUnopened, fm.fileExists(atPath: live.path) {
-            do { keptReceipts = try UnopenedCopies.keep(live, receipts: dst, sparing: sparingKeptCopy).receipts }
+            // A ledger a newer finch saved is the user's newest data: its copy is
+            // never removed to make room (design §2.3).
+            let reason: String? = if case .needsNewerApp = liveFileRefusal { UnopenedCopies.needsNewerAppReason } else { nil }
+            do {
+                keptReceipts = try UnopenedCopies.keep(live, receipts: dst, sparing: sparingKeptCopy,
+                                                       reason: reason).receipts
+            }
             catch { throw UnopenedCopies.CopyFailed(underlying: "\(error)") }
         }
         // The receipts belong to the file that stays when the swap fails.
@@ -292,6 +326,11 @@ extension FinchStore {
 /// `attachments/` is. No swap removes them; `keepCount` are kept: the copy just made
 /// and the newest others (owner's decision, 2026-12-14: they are full ledger copies,
 /// and this state is rare). A copy's receipts go wherever the copy goes.
+///
+/// A copy of a ledger a newer finch saved is the exception: the user's newest data,
+/// so no number of later restores may remove it (version-checks design §2.3, open
+/// question 11). It says so in a file beside it, `<name>.reason`, holding
+/// `needs-newer-app`; the cap neither counts nor removes it, and Delete still does.
 enum UnopenedCopies {
     static let prefix = "finch.sqlite3.unopened-"
     static let keepCount = 3
@@ -299,8 +338,12 @@ enum UnopenedCopies {
     /// rolled back (version-checks design §2.2.2).
     private static let sidecars = ["-wal", "-shm", "-journal"]
     static let receiptsSuffix = ".attachments"
-    /// What is stored beside a copy under its name: its sidecars and its receipts.
-    private static let companions = sidecars + [receiptsSuffix]
+    static let reasonSuffix = ".reason"
+    /// What `<name>.reason` holds for a copy of a ledger a newer finch saved.
+    static let needsNewerAppReason = "needs-newer-app"
+    /// What is stored beside a copy under its name: its sidecars, its receipts and
+    /// why it was kept.
+    private static let companions = sidecars + [receiptsSuffix, reasonSuffix]
     /// Everything stored under a copy's name: the file and its companions.
     private static let suffixes = [""] + companions
 
@@ -327,6 +370,14 @@ enum UnopenedCopies {
         Array(names.sorted(by: >).dropFirst(max(0, keep)))
     }
 
+    /// A copy of a ledger a newer finch saved: never pruned.
+    static func needsNewerApp(_ name: String, in dir: URL) -> Bool {
+        guard let data = FileManager.default.contents(atPath: dir.appendingPathComponent(name + reasonSuffix).path)
+        else { return false }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            == needsNewerAppReason
+    }
+
     /// A name for a copy made at `date` that no file in `taken` (a copy, a stray
     /// sidecar or receipts folder) already has.
     static func name(at date: Date, taken: Set<String>) -> String {
@@ -350,9 +401,12 @@ enum UnopenedCopies {
     ///
     /// `sparing` is the copy being restored, if any: it is kept whatever its age, in
     /// place of the oldest of the others, so a failed swap can still be retried from it.
+    ///
+    /// `reason`, when given, is written to `<name>.reason`; `needsNewerAppReason`
+    /// takes the copy out of the cap.
     @discardableResult
     static func keep(_ live: URL, receipts: URL? = nil, now: Date = Date(),
-                     sparing: String? = nil) throws -> (copy: URL, receipts: URL?) {
+                     sparing: String? = nil, reason: String? = nil) throws -> (copy: URL, receipts: URL?) {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent()
         let name = name(at: now, taken: Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
@@ -363,6 +417,10 @@ enum UnopenedCopies {
             for sfx in sidecars where fm.fileExists(atPath: live.path + sfx) {
                 try fm.copyItem(atPath: live.path + sfx, toPath: copy.path + sfx)
             }
+            if let reason {
+                try Data(reason.utf8).write(to: dir.appendingPathComponent(name + reasonSuffix))
+            }
+            // Last: a move, which the cleanup below can't undo.
             if let receipts, fm.fileExists(atPath: receipts.path) {
                 let folder = receiptsFolder(of: name, in: dir)
                 try fm.moveItem(at: receipts, to: folder)
@@ -374,10 +432,12 @@ enum UnopenedCopies {
         }
         // The new copy is never a candidate: with the clock moved back, older copies
         // can carry later stamps and would otherwise outrank it. Nor is the copy
-        // being restored, which takes one of the places left.
-        let others = names(in: dir).filter { $0 != name }
+        // being restored, which takes one of the places left. Nor any copy of a
+        // ledger a newer finch saved, which doesn't take a place either.
+        let others = names(in: dir).filter { $0 != name && !needsNewerApp($0, in: dir) }
         let spared = sparing.flatMap { others.contains($0) ? $0 : nil }
-        for old in toPrune(others.filter { $0 != spared }, keep: keepCount - 1 - (spared == nil ? 0 : 1)) {
+        let places = keepCount - (needsNewerApp(name, in: dir) ? 0 : 1) - (spared == nil ? 0 : 1)
+        for old in toPrune(others.filter { $0 != spared }, keep: places) {
             remove(old, in: dir)
         }
         return (copy, keptReceipts)
@@ -393,12 +453,15 @@ enum UnopenedCopies {
         var description: String { "UnopenedCopies.CopyFailed(\(underlying))" }
     }
 
-    /// Remove a copy, its receipts and its sidecars, in that order, each step only once
-    /// the one before is gone. A copy is what's listed, so one whose receipts couldn't
-    /// be removed, or whose removal was cut short, stays listed and can be deleted
-    /// again, instead of leaving a receipts folder nothing lists. Its sidecars go only
-    /// after the receipts, so a copy left listed still has its `-wal`: the database it
-    /// shows is complete.
+    /// Remove a copy's receipts, then its sidecars, then its `.reason`, then the copy
+    /// itself, each step only once the one before is gone. A copy is what's listed, so
+    /// one whose removal stops part-way stays listed and can be deleted again, instead
+    /// of leaving a receipts folder nothing lists. Its sidecars go only after the
+    /// receipts, so a copy left listed still has its `-wal`: the database it shows is
+    /// complete. A copy left listed keeps its `.reason`, and with it its place outside
+    /// the cap, when the removal stopped at its receipts or sidecars; when only the
+    /// copy's own file couldn't be removed, the `.reason` is already gone and the copy
+    /// counts against the cap again.
     private static func remove(_ name: String, in dir: URL) {
         let fm = FileManager.default
         let gone = { (url: URL) in !fm.fileExists(atPath: url.path) }
@@ -408,6 +471,10 @@ enum UnopenedCopies {
         let sidecarURLs = sidecars.map { dir.appendingPathComponent(name + $0) }
         for url in sidecarURLs { try? fm.removeItem(at: url) }
         guard sidecarURLs.allSatisfy(gone) else { return }
+        // Its reason last but one: a copy left listed by an earlier step keeps it.
+        let reasonURL = dir.appendingPathComponent(name + reasonSuffix)
+        try? fm.removeItem(at: reasonURL)
+        guard gone(reasonURL) else { return }
         try? fm.removeItem(at: dir.appendingPathComponent(name))
     }
 
@@ -419,6 +486,8 @@ enum UnopenedCopies {
         let keptAt: Date
         /// The file, its sidecars and its receipts: everything Delete frees.
         let size: Int64
+        /// A copy of a ledger a newer finch saved, outside the cap.
+        var needsNewerApp = false
         var id: String { name }
     }
 
@@ -428,11 +497,12 @@ enum UnopenedCopies {
         let fm = FileManager.default
         return names(in: dir).sorted(by: >).compactMap { name in
             guard let date = stampFormatter.date(from: String(name.dropFirst(prefix.count))) else { return nil }
-            let files = ([""] + sidecars).reduce(Int64(0)) { total, sfx in
+            let files = ([""] + sidecars + [reasonSuffix]).reduce(Int64(0)) { total, sfx in
                 let attrs = try? fm.attributesOfItem(atPath: dir.appendingPathComponent(name + sfx).path)
                 return total + ((attrs?[.size] as? NSNumber)?.int64Value ?? 0)
             }
-            return Copy(name: name, keptAt: date, size: files + receiptsSize(of: name, in: dir))
+            return Copy(name: name, keptAt: date, size: files + receiptsSize(of: name, in: dir),
+                        needsNewerApp: needsNewerApp(name, in: dir))
         }
     }
 
@@ -455,35 +525,48 @@ enum UnopenedCopies {
     /// live file or anything else beside it.
     struct NotAKeptCopy: Error {}
 
-    /// A kept copy as `.finch` bytes, so it opens as a normal import in a newer finch.
-    /// Importers read only the pack's database, so the copy's `-wal` is folded into
-    /// it first (`folded`). When SQLite can't open the copy even for that, the raw
-    /// file goes in with its sidecars beside it (`Pack.BuildInput.dbSidecars`).
-    /// Nothing is upgraded either way, so the manifest claims no schema version or
-    /// row counts: importers read both from the database itself. Its receipts go in
-    /// as a normal export's do (`receipts(of:in:)`). The kept files are only read.
+    /// A kept copy as `.finch` bytes, so it opens as a normal import in a newer finch
+    /// (`asIsPack`). Its receipts go in as a normal export's do (`receipts(of:in:)`).
     nonisolated static func pack(_ copy: Copy, in dir: URL, now: Date = Date()) throws -> Data {
         guard names(in: dir).contains(copy.name) else { throw NotAKeptCopy() }
-        let file = dir.appendingPathComponent(copy.name)
+        return try asIsPack(dir.appendingPathComponent(copy.name),
+                            receipts: receipts(of: copy.name, in: dir), now: now)
+    }
+
+    /// `file` as `.finch` bytes, as it is: a kept copy, or the live file this version
+    /// refused (Backups › Export a copy). Importers read only the pack's database, so
+    /// the file's `-wal` is folded into it first (`folded`). When SQLite can't open
+    /// the file even for that, the raw file goes in with its sidecars beside it
+    /// (`Pack.BuildInput.dbSidecars`). Nothing is upgraded either way, so the
+    /// manifest claims no schema version, floor or row counts: importers read them
+    /// from the database itself (design §1.5). The pack format is the one the
+    /// database inside calls for: "2" when its floor is above `FROZEN_VERSION` or the
+    /// version check wouldn't admit it, so an older finch refuses it, and "2" when it
+    /// can't be read at all. The file and its sidecars are only read.
+    nonisolated static func asIsPack(_ file: URL, receipts: [Pack.BuildInput.AttachmentFile],
+                                     now: Date = Date()) throws -> Data {
         let dbBytes: Data
         var sidecarBytes: [String: Data] = [:]
+        let format: String
         if let folded = folded(file) {
-            dbBytes = folded
+            dbBytes = folded.bytes
+            format = folded.packFormat
         } else {
             dbBytes = try Data(contentsOf: file)
             for sfx in sidecars where FileManager.default.fileExists(atPath: file.path + sfx) {
                 sidecarBytes[sfx] = try Data(contentsOf: URL(fileURLWithPath: file.path + sfx))
             }
+            format = "2"
         }
         return try Pack.build(Pack.BuildInput(
             dbBytes: dbBytes,
-            attachmentFiles: receipts(of: copy.name, in: dir),
+            attachmentFiles: receipts,
             dbSidecars: sidecarBytes,
             meta: Pack.BuildInput.Meta(
                 appVersion: FinchCore.version, schemaVersion: "unknown",
                 exportedAt: ISO8601DateFormatter().string(from: now),
                 exportedFrom: PackManifest.ExportedFrom(device: "ios", deviceId: nil, deviceName: nil),
-                rowCounts: [:]))).bytes
+                rowCounts: [:], packFormatVersion: format))).bytes
     }
 
     /// The receipts kept with the copy `name`, as a pack's attachments. Listed from
@@ -496,8 +579,13 @@ enum UnopenedCopies {
     /// no hidden file the system left, no link, and no path a reader would refuse
     /// (`..`, which `Pack.parse` rejects).
     nonisolated static func receipts(of name: String, in dir: URL) -> [Pack.BuildInput.AttachmentFile] {
+        receipts(under: receiptsFolder(of: name, in: dir))
+    }
+
+    /// The receipts in `folder`, laid out as `attachments/` is, as a pack's
+    /// attachments. See `receipts(of:in:)`.
+    nonisolated static func receipts(under folder: URL) -> [Pack.BuildInput.AttachmentFile] {
         let fm = FileManager.default
-        let folder = receiptsFolder(of: name, in: dir)
         guard let paths = fm.enumerator(atPath: folder.path) else { return [] }
         var files: [Pack.BuildInput.AttachmentFile] = []
         for case let rel as String in paths {
@@ -517,8 +605,9 @@ enum UnopenedCopies {
     /// can't open or checkpoint it. Works on a copy in a temporary folder of its own,
     /// removed afterwards, opened with SQLite alone: no migration runs, so the
     /// database is as the copy left it, only self-contained. A copy not in WAL mode
-    /// comes back unchanged.
-    nonisolated static func folded(_ file: URL) -> Data? {
+    /// comes back unchanged. With it, the pack format the folded database calls for
+    /// (`VersionProbe.packFormat`), from a version check of those same bytes.
+    nonisolated static func folded(_ file: URL) -> (bytes: Data, packFormat: String)? {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("kept-fold-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: work) }
@@ -536,7 +625,9 @@ enum UnopenedCopies {
             }
             try queue.close()
             guard busy == 0 else { return nil }
-            return try Data(contentsOf: db)
+            let bytes = try Data(contentsOf: db)
+            let format = (try? VersionProbe.probe(at: db, purpose: .import)).map(VersionProbe.packFormat) ?? "2"
+            return (bytes, format)
         } catch {
             return nil
         }
@@ -573,7 +664,42 @@ extension FinchStore {
         return url
     }
 
+    /// The ledger this version refused (`liveFileRefusal`), as `.finch` bytes, as it
+    /// is, with its receipts (`UnopenedCopies.asIsPack`): what Backups › Export a
+    /// copy shares. Built off the main actor. Only while the ledger is refused: an
+    /// open one exports the usual way.
+    func refusedLedgerPack() async throws -> Data {
+        guard liveFileRefusal != nil, dbQueue == nil else { throw NotRefused() }
+        let file = liveDBURL
+        let attachments = attachmentsRoot
+        return try await Task.detached(priority: .userInitiated) {
+            try UnopenedCopies.asIsPack(file, receipts: UnopenedCopies.receipts(under: attachments))
+        }.value
+    }
+
+    /// `refusedLedgerPack` in a temporary `.finch` file, to hand to the share sheet.
+    func exportRefusedLedger() async throws -> URL {
+        let data = try await refusedLedgerPack()
+        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)
+            .timeZone(separator: .omitted).dateSeparator(.omitted).timeSeparator(.omitted))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("finch-\(stamp).finch")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// The ledger isn't refused, so there is no copy to export as it is.
+    struct NotRefused: Error {}
+
     func deleteKeptCopy(_ copy: UnopenedCopies.Copy) throws {
         try UnopenedCopies.delete(copy, in: keptCopiesDirectory)
     }
+}
+
+/// The version check refused a pack before anything was replaced (version-checks
+/// design §2.4): `stage` throws it, the restore and import screens word it
+/// (`RestoreWording.importRefusal`). `LocalizedError` covers the import button,
+/// which shows `localizedDescription` for errors that aren't `PackError`.
+struct ImportRefused: LocalizedError, Equatable {
+    let refusal: VersionProbe.Refusal
+    var errorDescription: String? { RestoreWording.importRefusal(refusal) }
 }

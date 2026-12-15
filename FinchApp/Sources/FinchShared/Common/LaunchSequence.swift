@@ -31,6 +31,15 @@ enum LaunchSequence {
         if UserDefaults.standard.bool(forKey: "resetStore") {
             wipeLiveStateForTesting(store)
         }
+        // `-plantRefusedLedger needsNewerApp` (or `unreadableVersion`,
+        // `predatesDoubleEntry`): the live file becomes one this build refuses, so a UI
+        // test can reach the refused state (#892). After the wipe, before `bootstrap`
+        // opens anything. Replaces the live file: only ever with `-resetStore YES`.
+        if let raw = UserDefaults.standard.string(forKey: "plantRefusedLedger"),
+           let kind = RefusedLedgerSeed.Kind(rawValue: raw),
+           UserDefaults.standard.bool(forKey: "resetStore") {
+            try? RefusedLedgerSeed.plant(kind, at: store.liveDBURL)
+        }
         let disableNotifications = UserDefaults.standard.bool(forKey: "disableNotifications")
 
         // The navigation launch flags, for the same reason and by the same rule.

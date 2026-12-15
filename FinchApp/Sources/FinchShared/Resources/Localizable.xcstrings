@@ -4095,6 +4095,16 @@
         }
       }
     },
+    "Export a copy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出副本"
+          }
+        }
+      }
+    },
     "Export failed": {
       "localizations": {
         "zh-Hans": {
@@ -7525,6 +7535,16 @@
         }
       }
     },
+    "Reads up to": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可读取至"
+          }
+        }
+      }
+    },
     "Real inflows matching these scopes fund the goal. Set at least one category, account, tag, or merchant.": {
       "localizations": {
         "zh-Hans": {
@@ -8141,6 +8161,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "结余"
+          }
+        }
+      }
+    },
+    "Saved by a newer finch, kept on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由更新版本的 finch 保存，保留于 %@"
           }
         }
       }
@@ -9505,6 +9535,26 @@
         }
       }
     },
+    "This backup is from an early version of finch that this version can't import. Your ledger wasn't replaced, and nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此备份来自早期版本的 finch，此版本无法导入。你的账本未被替换，其中的内容也没有任何改动。"
+          }
+        }
+      }
+    },
+    "This backup was saved by a newer version of finch. Update finch to import it. Your ledger wasn't replaced, and nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此备份由更新版本的 finch 保存。请更新 finch 后再导入。你的账本未被替换，其中的内容也没有任何改动。"
+          }
+        }
+      }
+    },
     "This cycle": {
       "localizations": {
         "zh-Hans": {
@@ -9515,12 +9565,42 @@
         }
       }
     },
+    "This file has no ledger in it. Your ledger wasn't replaced, and nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件中没有账本。你的账本未被替换，其中的内容也没有任何改动。"
+          }
+        }
+      }
+    },
     "This ledger": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "该账本"
+          }
+        }
+      }
+    },
+    "This ledger is from an early version of finch that this version can't open. Restore a backup to carry on. Nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账本来自早期版本的 finch，此版本无法打开。请恢复一个备份以继续使用。其中的内容没有任何改动。"
+          }
+        }
+      }
+    },
+    "This ledger was saved by a newer version of finch. Update finch to open it. Nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此账本由更新版本的 finch 保存。请更新 finch 后再打开。其中的内容没有任何改动。"
           }
         }
       }
@@ -9611,6 +9691,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这一边"
+          }
+        }
+      }
+    },
+    "This version of finch can't open the ledger on this device. Export a copy to keep it safe, or to open it in a newer version of finch.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 finch 无法打开此设备上的账本。导出副本以妥善保存，或在更新版本的 finch 中打开。"
           }
         }
       }
@@ -10115,6 +10205,16 @@
         }
       }
     },
+    "Update finch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 finch"
+          }
+        }
+      }
+    },
     "Updated %lld of %lld": {
       "localizations": {
         "zh-Hans": {
@@ -10595,6 +10695,26 @@
         }
       }
     },
+    "finch can't tell which version this backup needs, so it hasn't imported it. Your ledger wasn't replaced, and nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 无法判断此备份需要哪个版本，因此没有导入。你的账本未被替换，其中的内容也没有任何改动。"
+          }
+        }
+      }
+    },
+    "finch can't tell which version this ledger needs, so it hasn't opened it. Update finch, or restore a backup. Nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 无法判断此账本需要哪个版本，因此没有打开。请更新 finch，或恢复一个备份。其中的内容没有任何改动。"
+          }
+        }
+      }
+    },
     "finch couldn't keep a copy of your current data, so nothing was replaced. Free up some space and try again.": {
       "localizations": {
         "zh-Hans": {
@@ -10621,6 +10741,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "finch 无法升级你的数据（%@）。请不要删除应用，那样会抹掉你的数据。请在 设置 › 备份与同步 › 备份 中恢复备份，或更新 finch。"
+          }
+        }
+      }
+    },
+    "finch is busy with this ledger. Try again in a moment. Your ledger wasn't replaced, and nothing in it has been changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 正在使用此账本。请稍后再试。你的账本未被替换，其中的内容也没有任何改动。"
           }
         }
       }

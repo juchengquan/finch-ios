@@ -25,7 +25,7 @@ final class AboutSettingsVC: UIViewController {
     private let gate = BiometricGate.shared
     private var cancellables = Set<AnyCancellable>()
 
-    private enum SectionID: Hashable { case versions, database, audit, forceImport }
+    enum SectionID: Hashable { case versions, database, audit, forceImport }
 
     private static let appVersionID = "__app_version__"
     private static let packVersionID = "__pack_version__"
@@ -34,13 +34,16 @@ final class AboutSettingsVC: UIViewController {
     private static let sizeID = "__size__"
     private static let schemaID = "__schema__"
     private static let lastImportID = "__last_import__"
+    /// The newest ledger version this build reads (#892).
+    static let readsUpToID = "__reads_up_to__"
+    static var readsUpToValue: String { Schema.version }
     private static let auditID = "__audit__"
     private static let forceImportID = "__force_import__"
     /// Row counts are data-driven, so their identifiers are too.
     private static let rowCountPrefix = "__rows__"
 
     private var collectionView: UICollectionView!
-    private var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
+    private(set) var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
     private var sectionIDs: [SectionID] = []
     private var rowCounts: [String: Int] = [:]
 
@@ -104,6 +107,8 @@ final class AboutSettingsVC: UIViewController {
                 self.configureValueRow(cell, String(localized: "Schema version"), info.schemaVersion)
             case Self.lastImportID:
                 self.configureValueRow(cell, String(localized: "Last imported"), info.lastImportedAtDisplay)
+            case Self.readsUpToID:
+                self.configureValueRow(cell, RestoreWording.readsUpToLabel, Self.readsUpToValue)
 
             case Self.auditID:
                 var cfg = cell.defaultContentConfiguration()
@@ -180,7 +185,7 @@ final class AboutSettingsVC: UIViewController {
         snap.appendItems(versions, toSection: .versions)
 
         snap.appendSections([.database])
-        snap.appendItems([Self.filenameID, Self.sizeID, Self.schemaID, Self.lastImportID]
+        snap.appendItems([Self.filenameID, Self.sizeID, Self.schemaID, Self.readsUpToID, Self.lastImportID]
                          + ordered.map { Self.rowCountPrefix + $0.0 }, toSection: .database)
 
         snap.appendSections([.audit])

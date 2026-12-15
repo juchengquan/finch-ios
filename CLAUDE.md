@@ -218,6 +218,18 @@ equivalent: a **projection, not the source of truth** — `@Published` slices fo
   `FinchStore.dataDirectory`, which **relocates to a temp dir under XCTest** so tests
   can't clobber dev data — read paths from it, never name Application Support directly. App Group = cross-process scratch only (widget snapshot, Share receipts),
   never the main DB.
+- **The version check runs first** (`VersionProbe`, contract-and-versions design §2):
+  `bootstrap` probes the live file read-only before any open, migration or seed, and
+  `stage` probes every import (restore, file import, kept-copy restore, so Force import
+  too) before `Migrations.runAll`. A refused live file (`liveFileRefusal`) is never
+  written, migrated or shown; Backups offers **Export a copy** of it as it is, and a
+  restore keeps a copy (`UnopenedCopies`; a too-new file's copy carries
+  `<name>.reason = needs-newer-app` and is outside the cap of 3). Settings › About shows
+  **Reads up to** `Schema.version`.
+- **Never install or run an older build (TestFlight, dev checkout) over a newer one
+  that has opened the ledger.** A build from before the version checks can't refuse a
+  newer file: it opens it with old code, and a restore there replaces newer data with
+  nothing to stop it (design §2.6, open question 15). Compare **Reads up to** first.
 - **`store.today` is data-anchored** (`max(tx.date)`) for budget windows/forecasts (demo
   determinism). Literal-"today" surfaces (calendar, Today/Yesterday labels, next-run
   dates) must use **`store.wallToday`**. Mixing them is a real bug source.

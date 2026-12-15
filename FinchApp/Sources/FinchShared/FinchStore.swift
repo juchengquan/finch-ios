@@ -72,6 +72,18 @@ public final class FinchStore: ObservableObject {
     /// a copy of the file instead (`UnopenedCopies`) before replacing it. Set by
     /// `bootstrap`, cleared once a swapped-in database opens.
     @Published public internal(set) var liveFileUnopened = false
+    /// Why the version check refused the database file at launch, or nil
+    /// (version-checks design §2.3). A refused file is never opened for writing,
+    /// migrated or shown; it can be exported as it is (Backups › Export a copy) or
+    /// replaced, a copy of it kept first. Set by `bootstrap`, cleared once a
+    /// swapped-in database opens.
+    @Published public internal(set) var liveFileRefusal: VersionProbe.Refusal?
+    /// The last launch found the file locked by another process (the widget, the
+    /// share extension, an App Intent): not a refusal. `reopenAfterBusyLaunch` tries
+    /// again on the next return to the foreground (design §2.1.1).
+    private(set) var liveFileBusy = false
+    /// How long the launch's version check waits on another connection's lock.
+    var liveProbeBusyTimeout: TimeInterval = VersionProbe.busyTimeout
 
     // Shared with the ImportExport / ViewHelpers extensions (hence internal).
     var dbQueue: DatabaseQueue? {
@@ -164,6 +176,39 @@ public final class FinchStore: ObservableObject {
         guard dbQueue == nil else { return }
         try? FileManager.default.createDirectory(
             at: liveDBURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The version check, before anything opens the file for writing: a pragma,
+        // a migration or a seed would change a ledger this build can't promise to
+        // read correctly (version-checks design §2.2, §2.3). It only reads.
+        let admission: VersionProbe.Admission
+        switch Self.versionCheck(at: liveDBURL, purpose: .live, busyTimeout: liveProbeBusyTimeout) {
+        case .success(let a):
+            admission = a
+        case .failure:
+            // SQLite can't open it at all (not a database, say): nothing to admit,
+            // so the same state as a file that wouldn't open.
+            liveFileBusy = false
+            liveFileRefusal = nil
+            dataError = String(localized: "Couldn't open the finch database.")
+            liveFileUnopened = true
+            return
+        }
+        liveFileBusy = false
+        switch admission {
+        case .admit:
+            liveFileRefusal = nil
+        case .refuse(.busy):
+            // Not a refusal: another process holds the file. The existing state, and
+            // another try on the next return to the foreground.
+            liveFileBusy = true
+            dataError = String(localized: "Couldn't open the finch database.")
+            liveFileUnopened = true
+            return
+        case .refuse(let refusal):
+            liveFileRefusal = refusal
+            dataError = RestoreWording.launchRefusal(refusal)
+            liveFileUnopened = true
+            return
+        }
         guard let live = try? DatabaseQueue(path: liveDBURL.path) else {
             dataError = String(localized: "Couldn't open the finch database.")
             liveFileUnopened = true
@@ -234,6 +279,54 @@ public final class FinchStore: ObservableObject {
         #if DEBUG
         LaunchTiming.mark("bootstrap done (projection ready)")
         #endif
+    }
+
+    /// The version check as the app acts on it (design §2.1). `.failure` when SQLite
+    /// can't open the file at all. A file it opens whose version can't be read (a
+    /// corrupted `categories` or `db_metadata`, so the probe throws) is refused as
+    /// `unreadableVersion` (owner, 2026-12-15), with the plain refusal and, at
+    /// launch, Export a copy. Only reads.
+    nonisolated static func versionCheck(at url: URL, purpose: VersionProbe.Purpose,
+                                         busyTimeout: TimeInterval = VersionProbe.busyTimeout,
+                                         manifest: PackManifest? = nil) -> Result<VersionProbe.Admission, Error> {
+        do {
+            return .success(VersionProbe.admit(try VersionProbe.probe(at: url, purpose: purpose,
+                                                                      busyTimeout: busyTimeout),
+                                               manifest: manifest))
+        } catch {
+            var config = Configuration()
+            config.readonly = true
+            config.foreignKeysEnabled = false
+            config.busyMode = .timeout(busyTimeout)
+            guard let opened = try? DatabaseQueue(path: url.path, configuration: config) else { return .failure(error) }
+            try? opened.close()
+            return .success(.refuse(.unreadableVersion))
+        }
+    }
+
+    /// After a launch that found the file locked by another process, try again: on
+    /// every return to the foreground until it opens (design §2.1.1). Returns whether
+    /// the database opened this time. Does nothing in any other state; in
+    /// particular, a refused file stays refused until finch is updated or the file
+    /// is replaced.
+    @discardableResult
+    func reopenAfterBusyLaunch() -> Bool {
+        guard liveFileBusy, dbQueue == nil else { return false }
+        bootstrap()
+        guard dbQueue != nil else { return false }
+        // `bootstrap`'s load already cleared the "couldn't open" message, or set its
+        // own "couldn't load" one; clearing here would wipe the latter.
+        runAuditInBackground()
+        return true
+    }
+
+    /// What both shells do about a busy launch on every return to the foreground:
+    /// `reopenAfterBusyLaunch`, then Spotlight once the lock allows, as at launch.
+    /// One copy, so the iPhone's `sceneDidBecomeActive` and the Mac's `.active`
+    /// handler can't drift apart.
+    func retryBusyLaunchOnForeground(isLocked: Bool) {
+        guard reopenAfterBusyLaunch(), !isLocked else { return }
+        Task { await awaitTxnsReady(); await SpotlightIndexer.shared.indexAll(store: self) }
     }
 
     /// Run the integrity Audit off the main thread and publish `auditProblems`.

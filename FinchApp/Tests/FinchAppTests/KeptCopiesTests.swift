@@ -38,13 +38,18 @@ final class KeptCopiesTests: XCTestCase {
 
     // MARK: - Files
 
-    /// A real SQLite file the upgrade can't finish: `accounts` is a VIEW.
+    /// A real SQLite file the upgrade can't finish: `accounts` is a VIEW. It has a
+    /// table too: one without any is no ledger at all, and the version check refuses
+    /// it as an import before the upgrade is tried (#892).
     private func unupgradableBytes() throws -> Data {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("unupgradable-\(UUID().uuidString).sqlite3")
         defer { for s in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + s) } }
         let q = try DatabaseQueue(path: url.path)
-        try q.write { try $0.execute(sql: "CREATE VIEW accounts AS SELECT 1 AS id") }
+        try q.write {
+            try $0.execute(sql: "CREATE TABLE notes (body TEXT)")
+            try $0.execute(sql: "CREATE VIEW accounts AS SELECT 1 AS id")
+        }
         try q.close()
         return try Data(contentsOf: url)
     }

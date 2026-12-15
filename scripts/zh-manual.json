@@ -1109,5 +1109,18 @@
   "Restore the copy kept on %@?": "恢复保留于 %@ 的副本？",
   "Delete this copy?": "删除此副本？",
   "The copy kept on %@ will be removed from this device. This can’t be undone.": "保留于 %@ 的副本将从此设备移除。此操作无法撤销。",
-  "Export": "导出"
+  "Export": "导出",
+  "Export a copy": "导出副本",
+  "Reads up to": "可读取至",
+  "This backup is from an early version of finch that this version can't import. Your ledger wasn't replaced, and nothing in it has been changed.": "此备份来自早期版本的 finch，此版本无法导入。你的账本未被替换，其中的内容也没有任何改动。",
+  "This backup was saved by a newer version of finch. Update finch to import it. Your ledger wasn't replaced, and nothing in it has been changed.": "此备份由更新版本的 finch 保存。请更新 finch 后再导入。你的账本未被替换，其中的内容也没有任何改动。",
+  "This file has no ledger in it. Your ledger wasn't replaced, and nothing in it has been changed.": "此文件中没有账本。你的账本未被替换，其中的内容也没有任何改动。",
+  "This ledger is from an early version of finch that this version can't open. Restore a backup to carry on. Nothing in it has been changed.": "此账本来自早期版本的 finch，此版本无法打开。请恢复一个备份以继续使用。其中的内容没有任何改动。",
+  "This ledger was saved by a newer version of finch. Update finch to open it. Nothing in it has been changed.": "此账本由更新版本的 finch 保存。请更新 finch 后再打开。其中的内容没有任何改动。",
+  "This version of finch can't open the ledger on this device. Export a copy to keep it safe, or to open it in a newer version of finch.": "此版本的 finch 无法打开此设备上的账本。导出副本以妥善保存，或在更新版本的 finch 中打开。",
+  "finch is busy with this ledger. Try again in a moment. Your ledger wasn't replaced, and nothing in it has been changed.": "finch 正在使用此账本。请稍后再试。你的账本未被替换，其中的内容也没有任何改动。",
+  "finch can't tell which version this ledger needs, so it hasn't opened it. Update finch, or restore a backup. Nothing in it has been changed.": "finch 无法判断此账本需要哪个版本，因此没有打开。请更新 finch，或恢复一个备份。其中的内容没有任何改动。",
+  "finch can't tell which version this backup needs, so it hasn't imported it. Your ledger wasn't replaced, and nothing in it has been changed.": "finch 无法判断此备份需要哪个版本，因此没有导入。你的账本未被替换，其中的内容也没有任何改动。",
+  "Saved by a newer finch, kept on %@": "由更新版本的 finch 保存，保留于 %@",
+  "Update finch": "更新 finch"
 }

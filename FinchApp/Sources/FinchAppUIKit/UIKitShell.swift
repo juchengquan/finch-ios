@@ -52,9 +52,14 @@ final class MainSceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var idleTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
-    private let store = FinchStore.shared
+    private let store: FinchStore
     private let router = DeepLinkRouter.shared
     private let gate = BiometricGate.shared
+
+    /// What iOS calls, from the scene configuration.
+    override init() { store = .shared; super.init() }
+    /// A test's own store, so it can drive the scene-phase handlers.
+    init(store: FinchStore) { self.store = store; super.init() }
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -153,6 +158,9 @@ final class MainSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         gate.didBecomeActive()
+        // A launch that found the ledger locked by another process tries again
+        // (version-checks design §2.1.1). Spotlight waits for the lock, as at launch.
+        store.retryBusyLaunchOnForeground(isLocked: gate.isLocked)
         // After the lock decision, and with the lock window already up when it
         // locked: the `isLocked` sink presents it a main-queue turn later, and
         // dropping the cover first would show the content for that frame.

@@ -30,8 +30,9 @@ struct SettingsBackupsView: View {
     @State private var busyCopy: String?           // in-flight restore or export
     @State private var exportedCopy: ExportedFile?
     @State private var exportError: String?
+    @State private var exportingRefused = false    // Export a copy in flight (#892)
 
-    private var isBusy: Bool { restoring != nil || busyCopy != nil }
+    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused }
 
     private var entries: [BackupEntry] {
         BackupHistory.merge(local: backups.localBackups(), iCloud: icloud.remoteBackups)
@@ -41,6 +42,24 @@ struct SettingsBackupsView: View {
 
     private var backupsList: some View {
         List {
+            // First, and only while the version check refuses the ledger on this
+            // device (#892): that ledger as it is, so it can be kept or opened in a
+            // newer finch.
+            if store.liveFileRefusal != nil {
+                Section {
+                    Button { Task { await exportRefused() } } label: {
+                        HStack {
+                            Label(RestoreWording.exportRefusedRow, systemImage: "square.and.arrow.up")
+                            Spacer()
+                            if exportingRefused { ProgressView() }
+                        }
+                    }
+                    .disabled(isBusy)
+                } footer: {
+                    Text(RestoreWording.exportRefusedFooter)
+                }
+            }
+
             // On this device — the always-on single latest snapshot: a quick,
             // offline restore point, refreshed at most once a day (forced writes
             // — "Back up now" and the pre-restore safety copy — always refresh it).
@@ -205,7 +224,7 @@ struct SettingsBackupsView: View {
     @ViewBuilder private func keptCopyRow(_ c: UnopenedCopies.Copy) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(RestoreWording.keptCopyRow(keptOn: Self.full(c.keptAt))).foregroundStyle(.primary)
+                Text(RestoreWording.keptCopyRow(c, keptOn: Self.full(c.keptAt))).foregroundStyle(.primary)
                 Text(Self.size(c.size)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -253,6 +272,16 @@ struct SettingsBackupsView: View {
         busyCopy = c.name
         defer { busyCopy = nil }
         do { exportedCopy = ExportedFile(url: try await store.exportKeptCopy(c)) }
+        catch { exportError = error.localizedDescription }
+    }
+
+    /// The refused ledger as it is, gated like the Export button: the pack holds the
+    /// whole ledger.
+    private func exportRefused() async {
+        guard !isBusy, await gate.confirmSensitive() else { return }
+        exportingRefused = true
+        defer { exportingRefused = false }
+        do { exportedCopy = ExportedFile(url: try await store.exportRefusedLedger()) }
         catch { exportError = error.localizedDescription }
     }
 

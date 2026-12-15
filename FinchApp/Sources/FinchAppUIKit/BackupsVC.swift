@@ -23,7 +23,9 @@ import FinchCore
 /// these for tidiness.
 final class BackupsVC: UIViewController {
 
-    private let store = FinchStore.shared
+    private let store: FinchStore
+    init(store: FinchStore = .shared) { self.store = store; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     private let gate = BiometricGate.shared
     private let backups = AutoBackupManager.shared
     private let icloud = ICloudSync.shared
@@ -35,11 +37,16 @@ final class BackupsVC: UIViewController {
     /// The kept copy being restored or exported, if any: its row spins and every
     /// destructive action waits, as for `restoring`.
     private var busyCopy: String?
-    private var isBusy: Bool { restoring != nil || busyCopy != nil }
+    /// Export a copy is building the refused ledger's pack.
+    private var exportingRefused = false
+    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused }
 
-    /// `keptCopies` comes last and only when a copy exists, so the screen is
-    /// otherwise as it was.
-    enum SectionID: Hashable { case device, folder, history, keptCopies }
+    /// `refused` comes first and only while the version check refuses the ledger on
+    /// this device (#892); `keptCopies` comes last and only when a copy exists. The
+    /// screen is otherwise as it was.
+    enum SectionID: Hashable { case refused, device, folder, history, keptCopies }
+    /// Export a copy: the refused ledger as it is.
+    static let exportRefusedID = "__export_refused__"
 
     private static let latestID = "__latest__"
     private static let backUpNowID = "__back_up_now__"
@@ -102,6 +109,14 @@ final class BackupsVC: UIViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.reloadHistoryFooter() }
             .store(in: &cancellables)
+        // Export a copy shows only while the ledger is refused, which a restore ends.
+        store.$liveFileRefusal
+            .map { $0 != nil }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.applySnapshot() }
+            .store(in: &cancellables)
     }
 
     // MARK: Collection view
@@ -142,6 +157,18 @@ final class BackupsVC: UIViewController {
             var cfg = cell.defaultContentConfiguration()
 
             switch id {
+            case Self.exportRefusedID:
+                cfg.text = RestoreWording.exportRefusedRow
+                cfg.image = UIImage(systemName: "square.and.arrow.up")
+                cfg.textProperties.color = self.isBusy ? .tertiaryLabel : .tintColor
+                cell.contentConfiguration = cfg
+                if self.exportingRefused {
+                    let spinner = UIActivityIndicatorView(style: .medium)
+                    spinner.startAnimating()
+                    cell.accessories = [.customView(configuration: .init(customView: spinner,
+                                                                         placement: .trailing()))]
+                }
+
             case Self.latestID:
                 self.configureValueRow(cell, String(localized: "Latest on this device"),
                                        self.backups.lastBackupAt.map(Self.full)
@@ -228,7 +255,7 @@ final class BackupsVC: UIViewController {
 
             default:
                 if let copy = self.keptCopyByID[id] {
-                    cfg.text = RestoreWording.keptCopyRow(keptOn: Self.full(copy.keptAt))
+                    cfg.text = RestoreWording.keptCopyRow(copy, keptOn: Self.full(copy.keptAt))
                     cfg.secondaryText = Self.size(copy.size)
                     cfg.secondaryTextProperties.color = .secondaryLabel
                     cell.contentConfiguration = cfg
@@ -263,6 +290,7 @@ final class BackupsVC: UIViewController {
             case .folder: cfg.text = String(localized: "Folder backup")
             case .history: cfg.text = String(localized: "History")
             case .keptCopies: cfg.text = RestoreWording.keptCopiesHeader
+            case .refused: cfg.text = nil
             }
             view.contentConfiguration = cfg
         }
@@ -284,6 +312,8 @@ final class BackupsVC: UIViewController {
                     : RestoreWording.historyFooter(liveFileUnopened: self.store.liveFileUnopened)
             case .keptCopies:
                 cfg.text = RestoreWording.keptCopiesFooter
+            case .refused:
+                cfg.text = RestoreWording.exportRefusedFooter
             }
             view.contentConfiguration = cfg
         }
@@ -316,6 +346,11 @@ final class BackupsVC: UIViewController {
         latestEntryID = list.first.map { Self.entryPrefix + $0.id }
 
         var snap = NSDiffableDataSourceSnapshot<SectionID, String>()
+
+        if store.liveFileRefusal != nil {
+            snap.appendSections([.refused])
+            snap.appendItems([Self.exportRefusedID], toSection: .refused)
+        }
 
         snap.appendSections([.device])
         var deviceItems = [Self.latestID, Self.backUpNowID]
@@ -529,6 +564,25 @@ final class BackupsVC: UIViewController {
         }
     }
 
+    // MARK: Export a copy (#892)
+
+    /// The refused ledger as it is, gated like the Export button: the pack holds the
+    /// whole ledger.
+    @MainActor private func exportRefused() async {
+        guard !isBusy, await gate.confirmSensitive() else { return }
+        exportingRefused = true
+        applySnapshot()
+        defer { exportingRefused = false; applySnapshot() }
+        do {
+            let url = try await store.exportRefusedLedger()
+            let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            share.popoverPresentationController?.sourceView = collectionView
+            present(share, animated: true)
+        } catch {
+            presentError(error.localizedDescription, title: String(localized: "Export failed"))
+        }
+    }
+
     private func confirmDelete(_ copy: UnopenedCopies.Copy) {
         let alert = UIAlertController(
             title: RestoreWording.keptCopyDeleteTitle,
@@ -595,6 +649,7 @@ extension BackupsVC: UICollectionViewDelegate {
         // Backup rows are INERT — restore and delete are swipe/long-press only, so a
         // stray tap can never start a destructive flow.
         if id == Self.backUpNowID { return !store.ledgers.isEmpty }
+        if id == Self.exportRefusedID { return !isBusy }
         // The folder row is NOT here: its switch is flipped by the switch only, as in
         // Settings.app (see `ToggleAccessory`).
         return id == Self.folderNameID || id == Self.retentionID
@@ -606,6 +661,8 @@ extension BackupsVC: UICollectionViewDelegate {
         switch id {
         case Self.backUpNowID:
             Task { await backups.flush() }
+        case Self.exportRefusedID:
+            Task { await exportRefused() }
         case Self.folderNameID:
             pickFolder()
         case Self.retentionID:

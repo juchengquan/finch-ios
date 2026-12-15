@@ -259,6 +259,18 @@ else
   echo "      bun run ios/scripts/build-xcstrings.ts"
 fi
 
+# --- 1b. parity fixtures fresh (seconds, no Xcode) ---------------------------
+# The same check as the PR `guards` job: swift test below reads the COMMITTED
+# fixtures, so they must match what the web engine exports today. Needs the
+# frontend deps (`cd frontend && bun install --frozen-lockfile`).
+step "Parity fixtures match a fresh export"
+if (cd "$REPO/frontend" && bun scripts/check-fixtures.ts) >"$RUN_DIR/fixtures.log" 2>&1; then
+  pass "committed fixtures match a fresh export"
+else
+  fail "parity fixtures are stale"
+  head -40 "$RUN_DIR/fixtures.log" | sed 's/^/    /'
+fi
+
 # --- 2. FinchCore + ParityTests ---------------------------------------------
 step "FinchCore unit tests + ParityTests (swift test)"
 if swift test >"$RUN_DIR/swift.log" 2>&1; then

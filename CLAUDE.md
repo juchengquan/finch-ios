@@ -83,8 +83,11 @@ build, not the code — so iOS-only modifiers stay shimmed in `Common/PlatformCo
   gates. App-level tests run via the Xcode `FinchApp` scheme.
 - **Regenerate parity fixtures:** `cd frontend && bun scripts/export-fixtures.ts`. Gotchas
   (also in `ios/README.md`):
-  - After changing `WRITE_SEQUENCE`, keep only `writeparity/sequence.json` — the other
-    fixtures churn by `datetime('now')` noise alone; **revert them**.
+  - The export is deterministic (fixed clock, counting ids, fixed zip dates), so commit
+    whatever it changes. The PR `guards` job and `ci-local.sh` run
+    `bun scripts/check-fixtures.ts`, which fails when the committed fixtures don't match
+    a fresh export; the post-merge `ios` job tests the committed files without
+    regenerating them.
   - **No wall-clock-dated actions in `WRITE_SEQUENCE`** (e.g. `createAccount` with
     `openingBalance` stamps "today" → oracle fails the next day). `postScheduled` is fine —
     it takes an explicit date.

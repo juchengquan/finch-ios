@@ -35,8 +35,9 @@ swift test
 cd ../frontend && bun scripts/export-fixtures.ts
 ```
 
-After changing `WRITE_SEQUENCE`, keep only `sequence.json`; the audit / projection
-/ round-trip fixtures change only by `datetime('now')` noise — revert them. Avoid
+Two runs write identical files, so commit whatever it changes. CI (and
+`scripts/ci-local.sh`) runs `bun scripts/check-fixtures.ts`, which fails when the
+committed fixtures don't match a fresh export. Avoid
 adding wall-clock-dated actions to the sequence (e.g. `createAccount` with
 `openingBalance`) — its entry is stamped "today", so the oracle would pass the
 day it's generated and fail the next. (`postScheduled` is fine — it takes an

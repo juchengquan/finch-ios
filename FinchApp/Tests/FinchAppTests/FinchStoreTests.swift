@@ -2,12 +2,14 @@ import XCTest
 @testable import FinchApp
 import FinchCore
 
-/// DESIGN §4 — the import pipeline. `sample.finch` (CLEAN) is built from
-/// SimulatorDemoSeed — seed a scratch DB, export via buildPack(), replace the
-/// fixture — so the data these tests swap into a dev sim matches the demo the
-/// app seeds itself. `dirty.finch` stays web-built (proves a web-exported pack
-/// still hits the audit gate). Note: this drops the web-built CLEAN-import
-/// proof — revisit at release if cross-platform pack interchange matters.
+/// DESIGN §4 — the import pipeline. Both packs are web-built, by the web's
+/// `buildPack` in `frontend/scripts/export-fixtures.ts` (`sample.finch` has
+/// been since #565; it was briefly built from SimulatorDemoSeed before that):
+/// `sample.finch` is a CLEAN pack, so these tests prove a web-exported pack
+/// imports; `dirty.finch` holds one unbalanced entry, so they prove one still
+/// hits the audit gate. Regenerate both with
+/// `cd frontend && bun scripts/export-fixtures.ts`; CI fails when the committed
+/// copies don't match a fresh export.
 final class FinchStoreTests: XCTestCase {
     /// Resources are bundled via a folder reference (preserves the
     /// `Fixtures/roundtrip/` hierarchy); reach them through the test bundle.

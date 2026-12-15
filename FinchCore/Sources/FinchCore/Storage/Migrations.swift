@@ -79,7 +79,21 @@ public enum Migrations {
                       SELECT id,name,is_verified,created_at,updated_at FROM counterparties
                     """)
                 try db.execute(sql: "DROP TABLE counterparties")
-                try db.execute(sql: "ALTER TABLE counterparties_new RENAME TO counterparties")
+                // Legacy rename semantics for the RENAME alone (round-9 fix, the
+                // version-checks design §3.2 edit 4). On a web-made file this runs
+                // after the baseline's today-DDL gave `entries` the pending_kind
+                // triggers, whose column only arrives with 2026-08-12-pending-kind;
+                // a modern RENAME re-parses every trigger and fails on them. The
+                // prior value is read and put back, not forced OFF (§5.4's rule).
+                let legacyBefore = try Bool.fetchOne(db, sql: "PRAGMA legacy_alter_table") ?? false
+                try db.execute(sql: "PRAGMA legacy_alter_table = ON")
+                do {
+                    try db.execute(sql: "ALTER TABLE counterparties_new RENAME TO counterparties")
+                } catch {
+                    try? db.execute(sql: "PRAGMA legacy_alter_table = \(legacyBefore ? "ON" : "OFF")")
+                    throw error
+                }
+                try db.execute(sql: "PRAGMA legacy_alter_table = \(legacyBefore ? "ON" : "OFF")")
                 try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_counterparty_name ON counterparties(name)")
             }
             try Self.ensureMetadataRow(db)   // re-stamp schema_version

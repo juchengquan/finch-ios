@@ -86,9 +86,12 @@ final class VersionRefusalTests: XCTestCase {
                                          exportedAt: "2099-01-01T00:00:00Z", exportedFrom: nil, rowCounts: [:]))).bytes
     }
 
+    /// This run's staging folders. Not the whole root: the test host's own launch
+    /// removes earlier runs' folders in the background, while these tests run.
     private func stagingDirs() -> Set<String> {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("import-staging")
-        return Set((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
+        let root = FinchStore.importStagingRoot
+        return Set(((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
+            .filter { $0.hasPrefix(FinchStore.stagingRun + "-") })
     }
 
     private static func entry(_ archive: Archive, _ name: String) throws -> Data {

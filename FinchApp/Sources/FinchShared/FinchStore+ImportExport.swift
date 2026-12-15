@@ -66,8 +66,7 @@ extension FinchStore {
         if case .refuse(let refusal) = manifestCheck(parsed.manifest) { throw ImportRefused(refusal: refusal) }
 
         // 2. extract to a staging dir, removed unless the pack is staged.
-        let staging = FileManager.default.temporaryDirectory
-            .appendingPathComponent("import-staging/\(UUID().uuidString)")
+        let staging = importStagingRoot.appendingPathComponent("\(stagingRun)-\(UUID().uuidString)")
         var staged = false
         defer { if !staged { try? FileManager.default.removeItem(at: staging) } }
         let extracted = try Pack.extract(parsed, to: staging)
@@ -97,6 +96,39 @@ extension FinchStore {
                           problems: problems)
     }
 
+    /// Where `stage` unpacks each pack, in a folder of its own named
+    /// `<stagingRun>-<uuid>`. A folder is removed when its pack's swap is done with
+    /// it (`removeStaging(holding:)`), and any an earlier run left at launch
+    /// (`removeEarlierImportStaging`).
+    nonisolated static var importStagingRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("import-staging", isDirectory: true)
+    }
+
+    /// This run of the app, in the name of every folder it stages. A folder without it
+    /// was staged by an earlier run.
+    nonisolated static let stagingRun = UUID().uuidString
+
+    /// Remove the staging folder `stagedDB` was unpacked into: only a folder directly
+    /// in `importStagingRoot`, so a database from anywhere else leaves its folder alone.
+    nonisolated static func removeStaging(holding stagedDB: URL) {
+        let folder = stagedDB.deletingLastPathComponent().standardizedFileURL
+        guard folder.deletingLastPathComponent().path == importStagingRoot.standardizedFileURL.path
+        else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Remove the staging folders earlier runs left (#896). A pack held for Force
+    /// import is held in memory, so it lasts only as long as the run that held it:
+    /// nothing can still be using them. This run's own stay, since one may be held now.
+    nonisolated static func removeEarlierImportStaging() {
+        let fm = FileManager.default
+        let root = importStagingRoot
+        for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? []
+        where !name.hasPrefix(stagingRun + "-") {
+            try? fm.removeItem(at: root.appendingPathComponent(name))
+        }
+    }
+
     /// The manifest's `min_reader_version` alone, before the pack is unpacked. Only a
     /// version counts; an absent field or `"unknown"` is no claim (design §1.5).
     nonisolated static func manifestCheck(_ manifest: PackManifest) -> VersionProbe.Admission {
@@ -121,8 +153,13 @@ extension FinchStore {
     }
 
     /// Shared tail of both import paths: atomic-swap → re-open → project.
+    ///
+    /// The pack's staging folder goes afterwards, whether the swap worked or not:
+    /// both callers have already let go of the pack, so nothing can use it again,
+    /// and each staging folder is a full copy of a ledger (#896).
     func swapInAndProject(stagedDB: URL, stagedAttachments: URL?,
                           problems: [Audit.AuditProblem], sparingKeptCopy: String? = nil) throws {
+        defer { Self.removeStaging(holding: stagedDB) }
         // The undo snapshot describes the database being replaced.
         expireDeleteUndo()
         do {

@@ -117,6 +117,9 @@ enum LaunchSequence {
         //     lock-gated: don't expose financial data to system-wide search while the
         //     app is locked. The lock-transition handler re-indexes on unlock.
         store.runAuditInBackground()
+        // Import staging an earlier run left behind: each folder is a full ledger copy,
+        // and only this run's can still be in use (#896).
+        Task.detached(priority: .utility) { FinchStore.removeEarlierImportStaging() }
         if !gate.isLocked {
             Task(priority: .utility) {
                 // Spotlight snapshots `store.txns`, and on launch that projection is

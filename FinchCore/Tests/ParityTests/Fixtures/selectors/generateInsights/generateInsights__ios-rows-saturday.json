@@ -1,0 +1,254 @@
+{
+  "name": "ios-rows-saturday",
+  "selector": "generateInsights",
+  "input": {
+    "txns": [
+      {
+        "id": "d0-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-11",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d0",
+        "kind": "expense"
+      },
+      {
+        "id": "d1-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-12",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d1",
+        "kind": "expense"
+      },
+      {
+        "id": "d2-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d2",
+        "kind": "expense"
+      },
+      {
+        "id": "d3-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-14",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d3",
+        "kind": "expense"
+      },
+      {
+        "id": "d4-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-15",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d4",
+        "kind": "expense"
+      },
+      {
+        "id": "d5-p",
+        "merchant": "Cafe",
+        "category": "food",
+        "amount": -15,
+        "account": "a1",
+        "date": "2026-05-17",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "d5",
+        "kind": "expense"
+      },
+      {
+        "id": "s1-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -60,
+        "account": "a1",
+        "date": "2026-05-16",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "s1",
+        "groupId": "grp-sat",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "s2-p",
+        "merchant": "Market",
+        "category": "transport",
+        "amount": -50,
+        "account": "a2",
+        "date": "2026-05-16",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "s2",
+        "groupId": "grp-sat",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "fun-p",
+        "merchant": "Cinema",
+        "category": "fun",
+        "amount": -20,
+        "account": "a1",
+        "date": "2026-05-16",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "fun",
+        "kind": "expense"
+      },
+      {
+        "id": "il-sat-p",
+        "merchant": "Family · Joint",
+        "category": null,
+        "amount": -500,
+        "account": "a1",
+        "date": "2026-05-16",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "il-sat",
+        "kind": "interledger",
+        "interledgerLinkId": "link-sat",
+        "accountLegCount": 1
+      },
+      {
+        "id": "q1-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -12,
+        "account": "a1",
+        "date": "2026-05-20",
+        "pending": true,
+        "ledgerId": "personal",
+        "entryId": "q1",
+        "groupId": "grp-pend",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "q2-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -8,
+        "account": "a2",
+        "date": "2026-05-20",
+        "pending": true,
+        "ledgerId": "personal",
+        "entryId": "q2",
+        "groupId": "grp-pend",
+        "kind": "expense",
+        "accountLegCount": 1
+      }
+    ],
+    "accounts": [
+      {
+        "id": "a1",
+        "ledgerId": "personal",
+        "name": "Checking",
+        "type": "cash",
+        "currency": "USD",
+        "balance": 1000,
+        "openingBalance": 0,
+        "openingBalanceBase": 0,
+        "groupId": null,
+        "groupName": null,
+        "includeInNetWorth": 1,
+        "isActive": true,
+        "color": null,
+        "sortOrder": 0,
+        "lastReconciledAt": null,
+        "lastReconciledBalance": null,
+        "archivedAt": null
+      },
+      {
+        "id": "a2",
+        "ledgerId": "personal",
+        "name": "Card",
+        "type": "cash",
+        "currency": "USD",
+        "balance": 500,
+        "openingBalance": 0,
+        "openingBalanceBase": 0,
+        "groupId": null,
+        "groupName": null,
+        "includeInNetWorth": 1,
+        "isActive": true,
+        "color": null,
+        "sortOrder": 0,
+        "lastReconciledAt": null,
+        "lastReconciledBalance": null,
+        "archivedAt": null
+      }
+    ],
+    "categories": [
+      {
+        "id": "food",
+        "name": "Food",
+        "color": "#ff0000"
+      },
+      {
+        "id": "transport",
+        "name": "Transport",
+        "color": "#00ff00"
+      },
+      {
+        "id": "salary",
+        "name": "Salary",
+        "color": "#0000ff"
+      },
+      {
+        "id": "fun",
+        "name": "Fun",
+        "color": "#ffff00"
+      }
+    ],
+    "ledgerId": "personal",
+    "month": "2026-05",
+    "today": "2026-05-31"
+  },
+  "expected": [
+    {
+      "tone": "neut",
+      "title": "1 pending to review",
+      "body": "20.00 awaiting confirmation on the Pending screen."
+    },
+    {
+      "tone": "neut",
+      "title": "Food leads your spending",
+      "body": "150.00 — 68% of expenses this period."
+    },
+    {
+      "tone": "neut",
+      "title": "Saturdays are mostly Food",
+      "body": "85% of your Saturday spending goes to Food."
+    },
+    {
+      "tone": "neut",
+      "title": "Saturdays are your spendy days",
+      "body": "You spend 4.1× the daily average on Saturdays."
+    },
+    {
+      "tone": "warn",
+      "title": "Net worth dipped",
+      "body": "−720.00 across this period's activity."
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "grid-row-is-expense",
+  "selector": "evaluateCondition",
+  "input": {
+    "tx": {
+      "id": "g1-p",
+      "merchant": "Market",
+      "category": "food",
+      "amount": -60,
+      "account": "a1",
+      "date": "2026-05-13",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "g1",
+      "groupId": "grp1",
+      "kind": "expense",
+      "accountLegCount": 1
+    },
+    "condition": {
+      "field": "kind",
+      "op": "is",
+      "value": "expense"
+    }
+  },
+  "expected": true
+}

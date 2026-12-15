@@ -1,0 +1,30 @@
+{
+  "code": "kind-shape",
+  "expected": [
+    {
+      "code": "kind-shape",
+      "entryId": "il-bad-accounts",
+      "detail": "kind=interledger but shape is acct=2 plain=0 eq=[0,0,0]"
+    },
+    {
+      "code": "kind-shape",
+      "entryId": "il-bad-fx",
+      "detail": "kind=interledger but shape is acct=1 plain=0 eq=[0,0,1]"
+    },
+    {
+      "code": "kind-shape",
+      "entryId": "il-bad-opening",
+      "detail": "kind=interledger but shape is acct=1 plain=0 eq=[1,0,0]"
+    },
+    {
+      "code": "kind-shape",
+      "entryId": "il-bad-plain",
+      "detail": "kind=interledger but shape is acct=1 plain=1 eq=[0,0,0]"
+    },
+    {
+      "code": "kind-shape",
+      "entryId": "il-bad-two-il",
+      "detail": "kind=interledger but shape is acct=1 plain=0 eq=[0,0,0]"
+    }
+  ]
+}

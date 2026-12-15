@@ -295,4 +295,56 @@ final class SelectorParityTests: XCTestCase {
             XCTAssertEqual(Money.latestRateMap(f.input.rates), f.expected, name)
         }
     }
+
+    // ──────────────── #885 — the kind readers that had no fixture ────────────────
+
+    func test_whatIfBaseline() throws {
+        struct B: Decodable, Equatable {
+            struct C: Decodable, Equatable { let categoryId: String; let avgMonthly: Double }
+            let months: [String]; let categories: [C]; let avgIncome: Double; let avgSpend: Double
+        }
+        struct F: Decodable { let expected: B?; let input: I
+            struct I: Decodable { let txns: [Tx]; let ledgerId: String; let anchorMonth: String } }
+        for (name, f) in try load("whatIfBaseline", F.self) {
+            let got = Selectors.whatIfBaseline(f.input.txns, f.input.ledgerId, f.input.anchorMonth).map {
+                B(months: $0.months, categories: $0.categories.map { .init(categoryId: $0.categoryId, avgMonthly: $0.avgMonthly) },
+                  avgIncome: $0.avgIncome, avgSpend: $0.avgSpend)
+            }
+            XCTAssertEqual(got, f.expected, name)
+        }
+    }
+
+    /// The rules engine's conditions (web `lib/rules/engine.ts::evaluateCondition`).
+    func test_evaluateCondition() throws {
+        struct F: Decodable { let expected: Bool; let input: I
+            struct I: Decodable { let tx: Tx; let condition: JSONValue } }
+        for (name, f) in try load("evaluateCondition", F.self) {
+            let cond = try XCTUnwrap(RuleCondition.parse(f.input.condition), name)
+            XCTAssertEqual(RulesEngine.evaluateCondition(f.input.tx, cond), f.expected, name)
+        }
+    }
+
+    /// The insight cards, compared as the English a reader sees: the web renders
+    /// through `messages/en.json`, iOS in Swift. Money is fixed 2-dp on both
+    /// sides; the fixtures carry no budgets or goals, which the two engines take
+    /// in different shapes.
+    func test_generateInsights() throws {
+        struct Card: Decodable, Equatable { let tone: String; let title: String; let body: String }
+        struct Cat: Decodable { let id: String; let name: String }
+        struct F: Decodable { let expected: [Card]; let input: I
+            struct I: Decodable {
+                let txns: [Tx]; let accounts: [AccountRow]; let categories: [Cat]
+                let ledgerId: String; let month: String; let today: String
+            } }
+        for (name, f) in try load("generateInsights", F.self) {
+            let i = f.input
+            let ctx = InsightContext(
+                txns: i.txns, accounts: i.accounts, budgets: [],
+                categories: i.categories.map { CategoryRow(id: $0.id, ledgerId: i.ledgerId, name: $0.name, parentId: nil, kind: "expense") },
+                ledgerId: i.ledgerId, month: i.month, today: i.today)
+            let got = Selectors.generateInsights(ctx, fmt: { String(format: "%.2f", $0) })
+                .map { Card(tone: $0.tone.rawValue, title: $0.title, body: $0.body) }
+            XCTAssertEqual(got, f.expected, name)
+        }
+    }
 }

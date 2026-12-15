@@ -1,0 +1,28 @@
+{
+  "name": "ios-rows-interledger",
+  "selector": "anomalyScore",
+  "input": {
+    "tx": {
+      "id": "il-out-p",
+      "merchant": "Family · Joint",
+      "category": null,
+      "amount": -100,
+      "account": "a1",
+      "date": "2026-05-06",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "il-out",
+      "kind": "interledger",
+      "interledgerLinkId": "link1",
+      "accountLegCount": 1
+    },
+    "stats": {
+      "m:family · joint": {
+        "count": 5,
+        "mean": 4,
+        "std": 0.5
+      }
+    }
+  },
+  "expected": null
+}

@@ -1,0 +1,112 @@
+{
+  "name": "ios-rows",
+  "selector": "balanceSeries",
+  "input": {
+    "txns": [
+      {
+        "id": "pay-p",
+        "merchant": "Pay",
+        "category": "salary",
+        "amount": 500,
+        "account": "a1",
+        "date": "2026-05-01",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "pay",
+        "kind": "income"
+      },
+      {
+        "id": "plain-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -30,
+        "account": "a1",
+        "date": "2026-05-04",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "plain",
+        "kind": "expense"
+      },
+      {
+        "id": "il-out-p",
+        "merchant": "Family · Joint",
+        "category": null,
+        "amount": -100,
+        "account": "a1",
+        "date": "2026-05-06",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "il-out",
+        "kind": "interledger",
+        "interledgerLinkId": "link1",
+        "accountLegCount": 1
+      },
+      {
+        "id": "il-out-f-p",
+        "merchant": "Family · Joint",
+        "category": null,
+        "amount": 100,
+        "account": "f1",
+        "date": "2026-05-06",
+        "pending": false,
+        "ledgerId": "family",
+        "entryId": "il-out-f",
+        "kind": "interledger",
+        "interledgerLinkId": "link1",
+        "accountLegCount": 1
+      },
+      {
+        "id": "il-in-p",
+        "merchant": "Family · Joint",
+        "category": null,
+        "amount": 40,
+        "account": "a1",
+        "date": "2026-05-12",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "il-in",
+        "kind": "interledger",
+        "interledgerLinkId": "link2",
+        "accountLegCount": 1
+      },
+      {
+        "id": "g1-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -60,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "g1",
+        "groupId": "grp1",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "g2-p",
+        "merchant": "Market",
+        "category": "transport",
+        "amount": -40,
+        "account": "a2",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "g2",
+        "groupId": "grp1",
+        "kind": "expense",
+        "accountLegCount": 1
+      }
+    ],
+    "accountId": "a1",
+    "currentBalance": 1000
+  },
+  "expected": [
+    650,
+    1150,
+    1120,
+    1020,
+    1060,
+    1000
+  ]
+}

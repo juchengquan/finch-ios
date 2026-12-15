@@ -1,0 +1,28 @@
+{
+  "name": "interledger-not-transfer",
+  "selector": "evaluateCondition",
+  "input": {
+    "tx": {
+      "id": "il-out-p",
+      "merchant": "Family · Joint",
+      "category": null,
+      "amount": -100,
+      "account": "a1",
+      "date": "2026-05-06",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "il-out",
+      "kind": "interledger",
+      "interledgerLinkId": "link1",
+      "accountLegCount": 1
+    },
+    "condition": {
+      "not": {
+        "field": "kind",
+        "op": "is",
+        "value": "transfer"
+      }
+    }
+  },
+  "expected": true
+}

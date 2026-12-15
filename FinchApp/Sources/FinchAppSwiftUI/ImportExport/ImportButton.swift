@@ -32,9 +32,9 @@ struct ImportButton: View {
         case .success(let url):
             // Read the bytes inside the security scope, then do the async import
             // inside a Task with a do/catch that surfaces PackError to the alert.
-            let didStart = url.startAccessingSecurityScopedResource()
-            defer { if didStart { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
+            // Reading starts the import, so it lets go of a pack held for Force
+            // import, even when the file can't be read (#897).
+            guard let data = store.importFileBytes(at: url) else {
                 importError = ImportError(message: "Could not read the file."); return
             }
             Task { @MainActor in

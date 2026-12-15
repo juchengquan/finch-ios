@@ -261,7 +261,7 @@ struct SettingsBackupsView: View {
         busyCopy = c.name
         defer { busyCopy = nil; keptCopies = store.keptCopies() }
         let data: Data
-        do { data = try await store.keptCopyPack(c) }
+        do { data = try await store.keptCopyRestoreBytes(c) }
         catch { errorMessage = RestoreWording.failure(error); return }
         await load(data, sparingKeptCopy: c.name)
     }
@@ -354,14 +354,9 @@ struct SettingsBackupsView: View {
         // Read the target's bytes BEFORE snapshotting the current state — flush()
         // refreshes the single local latest (pruning the previous on-device copy)
         // and re-prunes the folder to its retention, either of which could evict
-        // this very snapshot. Read first, then flush.
-        let data: Data?
-        if e.onDevice {
-            data = try? Data(contentsOf: backups.url(forName: e.name))
-        } else {
-            data = await icloud.download(name: e.name)
-        }
-        guard let data else { errorMessage = String(localized: "Couldn't read that backup — it may still be downloading from iCloud."); return }
+        // this very snapshot. Read first, then flush. Reading starts the restore, so
+        // it lets go of a pack held for Force import, even when it fails (#897).
+        guard let data = await store.restoreBytes(of: e, backups: backups, icloud: icloud) else { errorMessage = String(localized: "Couldn't read that backup — it may still be downloading from iCloud."); return }
         await load(data)
     }
 

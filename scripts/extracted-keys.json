@@ -969,6 +969,7 @@
   "This backup was saved by a newer version of finch. Update finch to import it. Your ledger wasn't replaced, and nothing in it has been changed.",
   "This cycle",
   "This file has no ledger in it. Your ledger wasn't replaced, and nothing in it has been changed.",
+  "This import is no longer available. Import the file again to try it.",
   "This ledger",
   "This ledger is from an early version of finch that this version can't open. Restore a backup to carry on. Nothing in it has been changed.",
   "This ledger was saved by a newer version of finch. Update finch to open it. Nothing in it has been changed.",

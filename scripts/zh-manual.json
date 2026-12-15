@@ -1122,5 +1122,6 @@
   "finch can't tell which version this ledger needs, so it hasn't opened it. Update finch, or restore a backup. Nothing in it has been changed.": "finch 无法判断此账本需要哪个版本，因此没有打开。请更新 finch，或恢复一个备份。其中的内容没有任何改动。",
   "finch can't tell which version this backup needs, so it hasn't imported it. Your ledger wasn't replaced, and nothing in it has been changed.": "finch 无法判断此备份需要哪个版本，因此没有导入。你的账本未被替换，其中的内容也没有任何改动。",
   "Saved by a newer finch, kept on %@": "由更新版本的 finch 保存，保留于 %@",
-  "Update finch": "更新 finch"
+  "Update finch": "更新 finch",
+  "This import is no longer available. Import the file again to try it.": "此导入已不可用。请重新导入该文件再试。"
 }

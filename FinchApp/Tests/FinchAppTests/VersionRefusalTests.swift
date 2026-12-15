@@ -418,7 +418,7 @@ final class VersionRefusalTests: XCTestCase {
         try await assertRefused(store, try refusedPack(.needsNewerApp),
                                 as: .needsNewerApp(floor: RefusedLedgerSeed.tooNewVersion))
         let before = liveFiles()
-        try store.forceImportCurrentPack()
+        XCTAssertThrowsError(try store.forceImportCurrentPack()) { XCTAssertTrue($0 is FinchStore.NothingToForce) }
         XCTAssertEqual(liveFiles()[""], before[""])
     }
 

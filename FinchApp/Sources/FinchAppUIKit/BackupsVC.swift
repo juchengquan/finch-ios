@@ -478,7 +478,7 @@ final class BackupsVC: UIViewController {
     }
 
     /// Order is load-bearing — see the note at the top of this file.
-    @MainActor private func restore(_ entry: BackupEntry) async {
+    @MainActor func restore(_ entry: BackupEntry) async {
         guard await gate.confirmSensitive() else { return }
         restoring = entry
         applySnapshot()
@@ -486,14 +486,9 @@ final class BackupsVC: UIViewController {
 
         // Read the target's bytes BEFORE snapshotting the current state: flush()
         // refreshes the on-device latest and re-prunes the folder, either of which
-        // could evict this very snapshot.
-        let data: Data?
-        if entry.onDevice {
-            data = try? Data(contentsOf: backups.url(forName: entry.name))
-        } else {
-            data = await icloud.download(name: entry.name)
-        }
-        guard let data else {
+        // could evict this very snapshot. Reading starts the restore, so it lets go
+        // of a pack held for Force import, even when the bytes can't be read (#897).
+        guard let data = await store.restoreBytes(of: entry, backups: backups, icloud: icloud) else {
             presentError(String(localized: "Couldn't read that backup — it may still be downloading from iCloud."),
                          title: String(localized: "Restore failed"))
             return
@@ -533,14 +528,14 @@ final class BackupsVC: UIViewController {
 
     /// The normal restore, the copy packed first: when this version still can't open
     /// it, the restore fails saying to update finch (`RestoreWording.failure`).
-    @MainActor private func restore(_ copy: UnopenedCopies.Copy) async {
+    @MainActor func restore(_ copy: UnopenedCopies.Copy) async {
         guard await gate.confirmSensitive() else { return }
         busyCopy = copy.name
         applySnapshot()
         defer { busyCopy = nil; applySnapshot() }
         let data: Data
         do {
-            data = try await store.keptCopyPack(copy)
+            data = try await store.keptCopyRestoreBytes(copy)
         } catch {
             presentError(RestoreWording.failure(error), title: String(localized: "Restore failed"))
             return

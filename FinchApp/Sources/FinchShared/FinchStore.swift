@@ -126,7 +126,8 @@ public final class FinchStore: ObservableObject {
     var fallbackReviewRunCount = 0
 
     /// A pack that FAILED the audit gate, retained on disk so the iOS-only
-    /// `forceImportCurrentPack` (D7) can swap THAT staged DB in later.
+    /// `forceImportCurrentPack` (D7) can swap THAT staged DB in later. Only the
+    /// most recent import's: starting another lets it go (`dropPendingRejected`).
     struct PendingRejected {
         let stagedDB: URL
         let stagedAttachments: URL?
@@ -135,7 +136,8 @@ public final class FinchStore: ObservableObject {
         /// from the cap like a restore does (`UnopenedCopies.keep`).
         var sparingKeptCopy: String? = nil
     }
-    var pendingRejected: PendingRejected?
+    /// Published: the About screens offer Force import only while a pack is held.
+    @Published var pendingRejected: PendingRejected?
 
     /// The undo offer for the most recent transaction delete, or nil. Drives the
     /// app-wide Undo banner; see `FinchStore+Undo.swift` for when it expires.

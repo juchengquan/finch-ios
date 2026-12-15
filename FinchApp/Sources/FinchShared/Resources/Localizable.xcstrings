@@ -9575,6 +9575,16 @@
         }
       }
     },
+    "This import is no longer available. Import the file again to try it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此导入已不可用。请重新导入该文件再试。"
+          }
+        }
+      }
+    },
     "This ledger": {
       "localizations": {
         "zh-Hans": {

@@ -41,6 +41,9 @@ enum RestoreWording {
         if let refused = error as? ImportRefused {
             return importRefusal(refused.refusal)
         }
+        if error is FinchStore.NothingToForce {
+            return String(localized: "This import is no longer available. Import the file again to try it.")
+        }
         return i18nMessage(error)
     }
 

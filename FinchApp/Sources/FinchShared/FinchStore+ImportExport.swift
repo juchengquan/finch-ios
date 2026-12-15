@@ -21,7 +21,19 @@ extension FinchStore {
     /// time on a large one; they run off the main actor so the app stays
     /// responsive meanwhile. Only the swap, which replaces the live database the
     /// screens read, comes back to it.
+    ///
+    /// Starting it lets go of a pack held for Force import, whatever this one comes
+    /// to (#897): Force import only ever offers the most recent attempt, never an
+    /// older backup behind one that failed before its audit. The screens that read
+    /// the bytes first let go of it before reading them (`restoreBytes(of:)`,
+    /// `keptCopyRestoreBytes`, `importFileBytes(at:)`).
+    ///
+    /// Another import can finish while this one stages, holding its own rejected
+    /// pack. If this one is then rejected or swapped in, it replaces that pack and
+    /// its folder goes too; if this one fails while staging, the other stays held,
+    /// as the import that finished last.
     public func loadPack(from data: Data, sparingKeptCopy: String? = nil) async throws {
+        dropPendingRejected()
         isImporting = true
         defer { isImporting = false }
         let staged = try await Task.detached(priority: .userInitiated) {
@@ -31,6 +43,7 @@ extension FinchStore {
         // 4b. AUDIT GATE — throw BEFORE the swap, but RETAIN the staged DB so
         //     forceImportCurrentPack (D7) can swap THAT in later.
         guard staged.problems.isEmpty else {
+            dropPendingRejected()
             self.pendingRejected = PendingRejected(
                 stagedDB: staged.dbPath,
                 stagedAttachments: staged.attachmentsDir,
@@ -40,7 +53,7 @@ extension FinchStore {
         }
 
         // 5. atomic swap → re-open → project.
-        self.pendingRejected = nil
+        dropPendingRejected()
         try swapInAndProject(stagedDB: staged.dbPath,
                              stagedAttachments: staged.attachmentsDir,
                              problems: staged.problems,
@@ -137,11 +150,55 @@ extension FinchStore {
         return .refuse(.needsNewerApp(floor: claimed))
     }
 
+    /// Let go of the pack held for Force import, and remove its staging folder: a full
+    /// copy of a ledger nothing can swap in any more.
+    func dropPendingRejected() {
+        guard let held = pendingRejected else { return }
+        pendingRejected = nil
+        Self.removeStaging(holding: held.stagedDB)
+    }
+
+    // MARK: Reading an import's bytes (#897)
+    //
+    // A restore or an import starts before its bytes are read, and starting one lets
+    // go of a held pack even when they then can't be: Force import only ever offers
+    // the most recent attempt. Each screen reads through these, after Face ID.
+
+    /// A backup's bytes, for a restore: from this device, else from the backup folder.
+    func restoreBytes(of entry: BackupEntry, backups: AutoBackupManager = .shared,
+                      icloud: ICloudSync = .shared) async -> Data? {
+        dropPendingRejected()
+        if entry.onDevice { return try? Data(contentsOf: backups.url(forName: entry.name)) }
+        return await icloud.download(name: entry.name)
+    }
+
+    /// A kept copy's bytes, for a restore. Exporting a copy isn't an import, and reads
+    /// `keptCopyPack` directly.
+    func keptCopyRestoreBytes(_ copy: UnopenedCopies.Copy) async throws -> Data {
+        dropPendingRejected()
+        return try await keptCopyPack(copy)
+    }
+
+    /// A picked file's bytes, for an import, read inside its security scope.
+    func importFileBytes(at url: URL) -> Data? {
+        dropPendingRejected()
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+        return try? Data(contentsOf: url)
+    }
+
+    /// Force import found no pack held: a later restore or import let it go, while
+    /// Force import's confirmation was open (#897).
+    struct NothingToForce: LocalizedError, Equatable {
+        var errorDescription: String? { RestoreWording.failure(self) }
+    }
+
     /// D7 — iOS-only override: swap the RETAINED rejected pack's staged DB into
     /// the live location (a real import path that skips ONLY the audit gate).
-    /// The rejected pack's problems are surfaced (not gated on). No-op if none.
+    /// The rejected pack's problems are surfaced (not gated on). Throws
+    /// `NothingToForce` when no pack is held.
     public func forceImportCurrentPack() throws {
-        guard let pending = pendingRejected else { return }
+        guard let pending = pendingRejected else { throw NothingToForce() }
         self.pendingRejected = nil
         // Propagate swap/reopen failures: a failed swap closes the live DB
         // (dbQueue = nil), so a swallowed error would leave the app broken with

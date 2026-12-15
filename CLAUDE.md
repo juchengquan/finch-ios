@@ -379,9 +379,10 @@ currencies. Privacy mode masks every `display*` helper with `"••••"`.
 (`FinchShared/Resources/Localizable.xcstrings` + `AppShortcuts.xcstrings`); untranslated
 keys fall back to English. Pipeline (documented atop `scripts/build-xcstrings.ts`):
 `xcodebuild -exportLocalizations` → `xliff-keys.ts` (→ `extracted-keys.json`, the
-authoritative key set) → `build-xcstrings.ts` rebuilds with precedence
-**`zh-manual.json` > web-derived map (`frontend/messages/{en,zh-CN}.json`) > English**.
-Re-run all three after adding UI strings; hand edits go in `scripts/zh-manual.json`.
+authoritative key set) → `build-xcstrings.ts` rebuilds from **`zh-manual.json`**, the
+only translation source (iOS owns its wording; nothing comes from the web's
+`messages/` since #882), else English. Re-run all three after adding UI strings; hand
+edits go in `scripts/zh-manual.json`.
 
 ## Conventions
 

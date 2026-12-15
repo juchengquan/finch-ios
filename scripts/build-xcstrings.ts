@@ -3,10 +3,11 @@
 //   1. scripts/extracted-keys.json — the authoritative LocalizedStringKey set the
 //      Swift compiler extracted (via `xcodebuild -exportLocalizations`, parsed by
 //      scripts/xliff-keys.ts). Interpolations are already %@/%lld/%1$@ specifiers.
-//   2. scripts/zh-manual.json — hand-authored zh-Hans (priority).
-//   3. an English→Chinese map zipped from the web's messages/en.json + zh-CN.json.
+//   2. scripts/zh-manual.json — hand-authored zh-Hans, the only translation source.
+//      iOS owns its Chinese wording: nothing here reads the web app's translation
+//      files (34 strings used to come from them; they were copied in once, #882).
 //
-// Precedence per key: manual > web-map > untranslated (English fallback at runtime).
+// Per key: zh-manual.json, else untranslated (English fallback at runtime).
 // Re-run after adding UI strings (export to a FRESH directory each time and pass it
 // through — a reused one lets a failed export leave a stale xliff that yields a wrong
 // key set, silently):
@@ -36,36 +37,13 @@ const manualRaw = JSON.parse(readFileSync(join(import.meta.dir, "zh-manual.json"
 const manual: Record<string, string> = {};
 for (const [k, v] of Object.entries(manualRaw)) if (!k.startsWith("_")) manual[k] = v as string;
 
-// English → Chinese from the web messages (same key order → leaf values align).
-function leaves(obj: any): string[] {
-  const acc: string[] = [];
-  const walk = (o: any) => {
-    for (const v of Object.values(o)) {
-      if (typeof v === "string") acc.push(v);
-      else if (v && typeof v === "object") walk(v);
-    }
-  };
-  walk(obj);
-  return acc;
-}
-const en = JSON.parse(readFileSync(join(REPO, "frontend/messages/en.json"), "utf8"));
-const zh = JSON.parse(readFileSync(join(REPO, "frontend/messages/zh-CN.json"), "utf8"));
-const enLeaves = leaves(en), zhLeaves = leaves(zh);
-const norm = (s: string) => s.replace(/\s+/g, " ").trim().replace(/[…\.]+$/, "").toLowerCase();
-const e2c = new Map<string, string>();
-for (let i = 0; i < enLeaves.length && i < zhLeaves.length; i++) {
-  const k = norm(enLeaves[i]);
-  if (k && !e2c.has(k)) e2c.set(k, zhLeaves[i]);
-}
-
 // ---- build catalog ---------------------------------------------------------
 const strings: Record<string, any> = {};
-let nManual = 0, nWeb = 0, nFallback = 0;
+let nManual = 0, nFallback = 0;
 const fallbacks: string[] = [];
 for (const k of [...keys].sort()) {
   let zhVal: string | undefined;
   if (manual[k] !== undefined) { zhVal = manual[k]; nManual++; }
-  else if (e2c.has(norm(k)) && !k.includes("%")) { zhVal = e2c.get(norm(k)); nWeb++; }
   if (zhVal) {
     strings[k] = { localizations: { "zh-Hans": { stringUnit: { state: "translated", value: zhVal } } } };
   } else {
@@ -78,7 +56,6 @@ writeFileSync(OUT, JSON.stringify(catalog, null, 2) + "\n");
 
 console.log(`keys: ${keys.length}`);
 console.log(`  manual zh-Hans:   ${nManual}`);
-console.log(`  web-map zh-Hans:  ${nWeb}`);
 console.log(`  English fallback: ${nFallback}`);
 console.log(`\nEnglish-fallback keys (intentional — numbers/symbols/brand or untranslated):`);
 for (const f of fallbacks) console.log("  " + JSON.stringify(f));

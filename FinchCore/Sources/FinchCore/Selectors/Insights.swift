@@ -146,7 +146,9 @@ extension Selectors {
             // transaction — so a two-card purchase cannot be repeated in one tap.
             // Offering both legs ate two of three slots and read like two visits;
             // offering the total would silently book it all to one card.
-            if (t.accountLegCount ?? 1) > 1 { continue }
+            // A grid purchase (#904) is one entry per card, so each row has ONE
+            // account leg: its `groupId` is what says it spans several cards.
+            if (t.accountLegCount ?? 1) > 1 || t.groupId != nil { continue }
             let native = t.nativeAmount ?? t.amount
             if native >= 0 { continue }
             let currency = t.currency ?? "USD"

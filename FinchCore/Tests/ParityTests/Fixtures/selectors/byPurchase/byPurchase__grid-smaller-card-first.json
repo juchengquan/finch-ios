@@ -1,0 +1,68 @@
+{
+  "name": "grid-smaller-card-first",
+  "selector": "byPurchase",
+  "input": {
+    "txns": [
+      {
+        "id": "v1-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -40,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "v1",
+        "groupId": "grp-v",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "v2-p",
+        "merchant": "Market",
+        "category": "transport",
+        "amount": -60,
+        "account": "a2",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "v2",
+        "groupId": "grp-v",
+        "kind": "expense",
+        "accountLegCount": 1
+      }
+    ]
+  },
+  "expected": [
+    {
+      "id": "v1-p",
+      "merchant": "Market",
+      "category": "transport",
+      "amount": -100,
+      "account": "a1",
+      "date": "2026-05-13",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "v1",
+      "groupId": "grp-v",
+      "kind": "expense",
+      "accountLegCount": 1,
+      "splits": [
+        {
+          "id": "v1-p",
+          "categoryId": "food",
+          "amount": -40,
+          "amountBase": -40,
+          "description": null
+        },
+        {
+          "id": "v2-p",
+          "categoryId": "transport",
+          "amount": -60,
+          "amountBase": -60,
+          "description": null
+        }
+      ]
+    }
+  ]
+}

@@ -328,6 +328,14 @@ final class SelectorParityTests: XCTestCase {
     /// through `messages/en.json`, iOS in Swift. Money is fixed 2-dp on both
     /// sides; the fixtures carry no budgets or goals, which the two engines take
     /// in different shapes.
+    /// #904: a grid purchase collapses to one row with one share per category.
+    func test_byPurchase() throws {
+        struct F: Decodable { let expected: [Tx]; let input: I; struct I: Decodable { let txns: [Tx] } }
+        for (name, f) in try load("byPurchase", F.self) {
+            XCTAssertEqual(Selectors.byPurchase(f.input.txns), f.expected, name)
+        }
+    }
+
     func test_generateInsights() throws {
         struct Card: Decodable, Equatable { let tone: String; let title: String; let body: String }
         struct Cat: Decodable { let id: String; let name: String }

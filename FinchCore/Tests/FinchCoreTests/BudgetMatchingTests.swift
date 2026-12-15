@@ -31,6 +31,24 @@ final class BudgetMatchingTests: XCTestCase {
            kind: kind, counterpartyId: counterpartyId, tags: tags)
     }
 
+    // #904: a transfer between ledgers counts against no budget or goal, and the
+    // budget detail's list (`budgetMatchedTransactions`, iOS-only) agrees with
+    // the bar. The bar's side is in the parity fixtures.
+    func test_interledgerHalves_countAgainstNoBudget_andAreNotListed() {
+        let txns = [
+            tx(-30, "2026-05-04", kind: "expense"),
+            tx(-100, "2026-05-06", kind: "interledger"),
+            tx(500, "2026-05-01", kind: "income"),
+            tx(40, "2026-05-12", kind: "interledger"),
+        ]
+        let spend = bgt(type: "expense", isRecurring: 1, accountIds: ["chk"])
+        XCTAssertEqual(Selectors.budgetProgress(spend, txns, "2026-05-15").used, 30, accuracy: 0.001)
+        XCTAssertEqual(Selectors.budgetMatchedTransactions(spend, txns, "2026-05-15").map(\.amount), [-30])
+        let goal = bgt(type: "income", isRecurring: 0, saved: 100, accountIds: ["chk"])
+        XCTAssertEqual(Selectors.budgetProgress(goal, txns, "2026-05-15").used, 600, accuracy: 0.001)
+        XCTAssertEqual(Selectors.budgetMatchedTransactions(goal, txns, "2026-05-15").map(\.amount), [500])
+    }
+
     // (a) one-shot income goal = saved offset + Σ matched inflows.
     func test_oneShotIncomeGoal_savedOffsetPlusMatchedInflows() {
         let budget = bgt(type: "income", isRecurring: 0, saved: 50, categoryIds: ["salary"])

@@ -104,20 +104,6 @@
   "expected": [
     {
       "merchant": "Market",
-      "amount": 60,
-      "currency": "USD",
-      "accountId": "a1",
-      "categoryId": "food"
-    },
-    {
-      "merchant": "Market",
-      "amount": 40,
-      "currency": "USD",
-      "accountId": "a2",
-      "categoryId": "transport"
-    },
-    {
-      "merchant": "Market",
       "amount": 30,
       "currency": "USD",
       "accountId": "a1",

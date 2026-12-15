@@ -118,7 +118,8 @@ extension Selectors {
     /// One row per PURCHASE — five insights read this, and `quietestDayInsight`
     /// counts rows (its "at least 25 expense rows" gate tripped early on a ledger
     /// full of split purchases). The other four only sum amounts, which collapsing
-    /// leaves untouched since a purchase's legs add back to its total.
+    /// leaves untouched since a purchase's legs add back to its total; a grid
+    /// purchase carries each card's categories as `splits` (#904).
     private static func patternExpenses(_ c: InsightContext) -> [Tx] {
         byPurchase(c.txns.filter { ledgerOf($0) == c.ledgerId && !($0.pending ?? false) && kindOf($0) == "expense" })
     }
@@ -184,8 +185,15 @@ extension Selectors {
         guard !c.categories.isEmpty else { return nil }
         var byDay = Array(repeating: [String: Double](), count: 7)
         for t in patternExpenses(c) {
-            guard let cat = t.category, let dow = dowOf(t.date) else { continue }
-            byDay[dow][cat, default: 0] += -t.amount
+            guard let dow = dowOf(t.date) else { continue }
+            // A purchase's categories by amount (#904): its splits when it has
+            // them — a grid purchase collapsed by `byPurchase` always does — else
+            // its category. Booking the whole purchase on one category read a
+            // 60 food + 50 transport Saturday as mostly food.
+            let shares: [(String?, Double)] = (t.splits?.isEmpty == false)
+                ? t.splits!.map { ($0.categoryId, -$0.amountBase) }
+                : [(t.category, -t.amount)]
+            for case let (cat?, spent) in shares { byDay[dow][cat, default: 0] += spent }
         }
         var best: (dow: Int, categoryId: String, share: Double)?
         for d in 0..<7 {

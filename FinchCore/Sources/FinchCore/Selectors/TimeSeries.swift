@@ -120,7 +120,9 @@ extension Selectors {
         for t in txns {
             if ledgerOf(t) != ledgerId { continue }
             let k = kindOf(t)
-            if (t.pending ?? false) || k == "transfer" || k == "adjustment" { continue }
+            // A transfer between ledgers moves money to another set of books:
+            // neither income nor expense (#904), like a transfer within this one.
+            if (t.pending ?? false) || k == "transfer" || k == "adjustment" || k == "interledger" { continue }
             let mo = String(t.date.prefix(7))
             if inc[mo] == nil { continue }
             if k == "income" { inc[mo]! += t.amount } else { exp[mo]! += -t.amount }

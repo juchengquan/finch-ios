@@ -56,6 +56,35 @@ final class SplitInsightTests: XCTestCase {
         XCTAssertEqual(pending?.title, "1 pending to review", "one purchase awaits confirmation, not two payments")
     }
 
+    /// #904: a grid purchase (one entry per card) collapses into one row that
+    /// keeps each card's categories by amount; the legs of ONE entry paid from
+    /// two cards already share its splits and must not have them doubled.
+    func test_byPurchase_keepsAGridPurchasesCategories_andOneEntrysSplitsOnce() {
+        var g1 = leg("p1", "e1", -60, account: "a1", category: "food"); g1.groupId = "g"
+        var g2 = leg("p2", "e2", -40, account: "a2", category: "transport"); g2.groupId = "g"
+        let grid = try! XCTUnwrap(Selectors.byPurchase([g1, g2]).first)
+        XCTAssertEqual(grid.amount, -100, accuracy: 0.001)
+        XCTAssertEqual(grid.category, "food", "the largest share, as the projection picks")
+        XCTAssertEqual(grid.splits?.map(\.categoryId), ["food", "transport"])
+        XCTAssertEqual(grid.splits?.map(\.amountBase), [-60, -40])
+
+        let splits = [TxSplit(id: "s1", categoryId: "food", amount: -70, amountBase: -70),
+                      TxSplit(id: "s2", categoryId: "fun", amount: -30, amountBase: -30)]
+        // A piece typed in another currency keeps that figure only while it is
+        // alone: summed with another card's piece, it no longer names one.
+        var y1 = leg("y1", "e4", -30, account: "a1", category: "food"); y1.groupId = "h"
+        y1.splits = [TxSplit(id: "y1f", categoryId: "food", amount: -30, amountBase: -30, origAmount: -4000, origCurrency: "JPY")]
+        var y2 = leg("y2", "e5", -20, account: "a2", category: "food"); y2.groupId = "h"
+        let summed = try! XCTUnwrap(Selectors.byPurchase([y1, y2]).first?.splits)
+        XCTAssertEqual(summed.map(\.amountBase), [-50])
+        XCTAssertNil(summed[0].origAmount)
+        XCTAssertNil(summed[0].origCurrency)
+
+        var l1 = leg("q1", "e3", -60, account: "a1"); l1.splits = splits
+        var l2 = leg("q2", "e3", -40, account: "a2"); l2.splits = splits
+        XCTAssertEqual(Selectors.byPurchase([l1, l2]).first?.splits, splits)
+    }
+
     /// The Watch can only write a single-card transaction, so a purchase paid on
     /// two cards cannot be repeated in one tap. Offering it twice ate two of three
     /// slots; offering it once would silently book the whole amount to one card.
@@ -65,6 +94,15 @@ final class SplitInsightTests: XCTestCase {
         var plain = leg("p3", "e2", -4, account: "a1", merchant: "Coffee"); plain.accountLegCount = 1
         let out = Selectors.recentExpenses([split1, split2, plain], "l1", 3)
         XCTAssertEqual(out.map(\.merchant), ["Coffee"], "no shortcut for a purchase a shortcut cannot make")
+    }
+
+    /// #904: a grid purchase (one entry per card, each with one account leg) is
+    /// left out for the same reason a two-card purchase is.
+    func test_recentExpenses_omitsGridPurchases() {
+        var g1 = leg("g1", "e1", -60, account: "a1"); g1.accountLegCount = 1; g1.groupId = "g"
+        var g2 = leg("g2", "e2", -40, account: "a2"); g2.accountLegCount = 1; g2.groupId = "g"
+        var plain = leg("p3", "e3", -4, account: "a1", merchant: "Coffee"); plain.accountLegCount = 1
+        XCTAssertEqual(Selectors.recentExpenses([g1, g2, plain], "l1", 3).map(\.merchant), ["Coffee"])
     }
 
     /// Re-adding a purchase that already exists as two payments got no warning at

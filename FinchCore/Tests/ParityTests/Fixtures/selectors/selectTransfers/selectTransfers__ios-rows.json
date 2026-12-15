@@ -182,6 +182,36 @@
       "fromName": "Checking",
       "toName": "Card",
       "note": null
+    },
+    {
+      "id": "il-in",
+      "date": "2026-05-12",
+      "time": null,
+      "amount": 40,
+      "toAmount": 40,
+      "fromCurrency": "USD",
+      "toCurrency": "USD",
+      "fromAccountId": null,
+      "toAccountId": "a1",
+      "fromName": "Family · Joint",
+      "toName": "Checking",
+      "note": null,
+      "betweenLedgers": true
+    },
+    {
+      "id": "il-out",
+      "date": "2026-05-06",
+      "time": null,
+      "amount": 100,
+      "toAmount": 100,
+      "fromCurrency": "USD",
+      "toCurrency": "USD",
+      "fromAccountId": "a1",
+      "toAccountId": null,
+      "fromName": "Checking",
+      "toName": "Family · Joint",
+      "note": null,
+      "betweenLedgers": true
     }
   ]
 }

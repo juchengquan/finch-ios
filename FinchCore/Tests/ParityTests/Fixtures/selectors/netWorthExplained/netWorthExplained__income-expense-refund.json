@@ -79,6 +79,7 @@
       "income": 500,
       "expense": 100,
       "adjustment": 0,
+      "interledger": 0,
       "fx": 0,
       "net": 400
     },
@@ -87,6 +88,7 @@
       "income": 0,
       "expense": 30,
       "adjustment": 0,
+      "interledger": 0,
       "fx": 0,
       "net": -30
     }

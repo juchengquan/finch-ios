@@ -115,7 +115,11 @@
     "topCategories": [
       {
         "categoryId": "food",
-        "amount": 100
+        "amount": 60
+      },
+      {
+        "categoryId": "transport",
+        "amount": 40
       }
     ],
     "biggestExpense": {

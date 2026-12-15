@@ -14,6 +14,9 @@ public struct NetWorthExplained: Equatable, Sendable, Codable {
     public let income: Double
     public let expense: Double
     public let adjustment: Double
+    /// Money moved to (−) or from (+) another ledger: the `interledger` halves
+    /// (#904). It used to fall into `fx` as part of the residual.
+    public let interledger: Double
     public let fx: Double
     public let net: Double
 }
@@ -34,6 +37,10 @@ public struct Transfer: Equatable, Sendable, Codable {
     public let fromName: String?
     public let toName: String?
     public let note: String?
+    /// True on one half of a transfer between two ledgers (#904); nil on every
+    /// other transfer. The other ledger's side has no account id; its name is
+    /// the one stamped on the half when it was written ("Family · Joint").
+    public var betweenLedgers: Bool? = nil
 }
 
 extension Selectors {
@@ -108,21 +115,23 @@ extension Selectors {
         }
         let ledgerTxns = txns.filter { ledgerOf($0) == ledgerId && !($0.pending ?? false) }
         return months.map { m in
-            var income = 0.0, expensePositive = 0.0, refundPositive = 0.0, adjustment = 0.0
+            var income = 0.0, expensePositive = 0.0, refundPositive = 0.0, adjustment = 0.0, interledger = 0.0
             for t in ledgerTxns where t.date.hasPrefix(m) {
                 switch t.kind {
                 case "income": income += t.amount
                 case "expense": expensePositive += abs(t.amount)
                 case "refund": refundPositive += t.amount
                 case "adjustment": adjustment += t.amount
+                case "interledger": interledger += t.amount
                 default: break
                 }
             }
             let expense = expensePositive - refundPositive
             let net = deltas[m] ?? 0
-            let fx = r2(net - income + expense - adjustment)
+            let fx = r2(net - income + expense - adjustment - interledger)
             return NetWorthExplained(m: m, income: r2(income), expense: r2(expense),
-                                     adjustment: r2(adjustment), fx: fx, net: r2(net))
+                                     adjustment: r2(adjustment), interledger: r2(interledger),
+                                     fx: fx, net: r2(net))
         }
     }
 
@@ -158,21 +167,48 @@ extension Selectors {
 
     // MARK: selectTransfers
 
+    /// A transfer between ledgers is listed too, marked `betweenLedgers` (#904).
+    /// Only this ledger's half is in its books, so its row is that half alone:
+    /// this ledger's account on one side, and on the other the name stamped on
+    /// the half when it was written (`Interledger.label`, "Family · Joint"), with
+    /// no account id. Both amounts are this half's own figure, in its account's
+    /// currency; what the other ledger received or sent is in the other ledger.
     public static func selectTransfers(_ txns: [Tx], _ accounts: [AccountRow], _ ledgerId: String) -> [Transfer] {
         let ledgerAccounts = accounts.filter { $0.ledgerId == ledgerId }
         let nameById = Dictionary(uniqueKeysWithValues: ledgerAccounts.compactMap { a in a.name.map { (a.id, $0) } })
         let curById = Dictionary(uniqueKeysWithValues: ledgerAccounts.compactMap { a in a.currency.map { (a.id, $0) } })
         var groups: [String: [Tx]] = [:]
+        var halves = Set<String>()
         var order: [String] = []
         for t in txns {
             if ledgerOf(t) != ledgerId { continue }
-            guard let g = t.transferGroupId else { continue }
+            var key = t.transferGroupId
+            if key == nil && kindOf(t) == "interledger" {
+                key = t.entryId ?? t.id
+                halves.insert(key!)
+            }
+            guard let g = key else { continue }
             if groups[g] == nil { order.append(g) }
             groups[g, default: []].append(t)
         }
         var out: [Transfer] = []
         for id in order {
             let rows = groups[id]!
+            if halves.contains(id) {
+                let half = rows[0]
+                let here = nameById[half.account]
+                let there: String? = half.merchant.isEmpty ? nil : half.merchant
+                let sent = half.amount < 0
+                let currency = curById[half.account] ?? half.currency ?? "USD"
+                let amount = abs(half.nativeAmount ?? half.amount)
+                out.append(Transfer(
+                    id: id, date: half.date, time: half.time, amount: amount, toAmount: amount,
+                    fromCurrency: currency, toCurrency: currency,
+                    fromAccountId: sent ? half.account : nil, toAccountId: sent ? nil : half.account,
+                    fromName: sent ? here : there, toName: sent ? there : here,
+                    note: half.note, betweenLedgers: true))
+                continue
+            }
             let outLeg = rows.first { $0.amount < 0 }
             let inLeg = rows.first { $0.amount > 0 }
             let date = rows.reduce(rows[0].date) { $1.date > $0 ? $1.date : $0 }

@@ -519,7 +519,9 @@ public enum Selectors {
         var used = 0.0
         for t in txns {
             if ledgerOf(t) != budget.ledgerId { continue }
-            if (t.pending ?? false) || kindOf(t) == "adjustment" { continue }
+            // A transfer between ledgers counts against no budget or goal (#904):
+            // it is not spending, and the web's rollover never counted it.
+            if (t.pending ?? false) || kindOf(t) == "adjustment" || kindOf(t) == "interledger" { continue }
             // Transfers are excluded for expense budgets only; income goals count
             // incoming transfer legs (positive amount) landing in a matched account.
             if budget.type == "expense" && kindOf(t) == "transfer" { continue }
@@ -588,7 +590,7 @@ public enum Selectors {
         var out: [Tx] = []
         for t in txns {
             if ledgerOf(t) != budget.ledgerId { continue }
-            if (t.pending ?? false) || kindOf(t) == "adjustment" { continue }
+            if (t.pending ?? false) || kindOf(t) == "adjustment" || kindOf(t) == "interledger" { continue }
             if budget.type == "expense" && kindOf(t) == "transfer" { continue }
             if !inWindow(t, from: from, to: to, fromTime: fromTime, toTime: toTime) { continue }
             if let accountSet, !accountSet.contains(t.account) { continue }
@@ -729,28 +731,36 @@ public extension Selectors {
     /// `pending`. Do not use this where a specific leg's account or reconcile mark
     /// matters; an account-scoped view should not collapse at all.
     ///
-    /// **`splits` needs no special handling.** They belong to the entry, and the
-    /// first leg's copy is already the whole set. Collapsing only ever happens for
-    /// an entry with several *account* legs, which may hold at most one category
-    /// leg, so a row being merged in never carries splits of its own.
-    ///
-    /// **A grid group breaks that.** Its rows are separate entries, each with its
-    /// own category legs, collapsed here by `group_id` — so the merged-in row's
-    /// splits ARE dropped and the survivor's are only its own. That is why a
-    /// category screen must narrow amounts BEFORE collapsing
-    /// (`categoryShares`); reading `splits` off a collapsed grid row is wrong.
+    /// **Categories are kept by amount (#904).** The legs of one entry share its
+    /// `splits`, so those need nothing. A grid purchase is several entries, one
+    /// per card, each with its own categories: collapsed, the row carries every
+    /// card's categories as `splits`, ONE share per category (summed across
+    /// cards, so a 2×2 grid is the same as one split purchase), and `category` is
+    /// the largest of those, as the projection picks for a split entry. Anything that reads `splits`
+    /// before `category` (category spend, the digest, suggestions, the weekday
+    /// card) then books a 60 food + 40 transport purchase as exactly that. A
+    /// category screen still narrows amounts BEFORE collapsing (`categoryShares`).
     ///
     /// On a transfer the legs cancel to `amount == 0`. Every current caller filters
     /// by `kind` first; a new one must.
     static func byPurchase(_ txns: [Tx]) -> [Tx] {
         var order: [String] = []
         var acc: [String: Tx] = [:]
+        var entriesOf: [String: Set<String>] = [:]
         for t in txns {
             let key = t.purchaseKey
             guard var seen = acc[key] else {
                 order.append(key)
                 acc[key] = t
+                entriesOf[key] = [t.entryId ?? t.id]
                 continue
+            }
+            if entriesOf[key]?.insert(t.entryId ?? t.id).inserted == true {
+                // Another card of a grid purchase: before the amounts are summed,
+                // while `seen` still holds only the rows merged so far.
+                let splits = sumByCategory(categoryShares(of: seen) + categoryShares(of: t))
+                seen.splits = splits
+                seen.category = splits.reduce(splits[0]) { abs($1.amountBase) > abs($0.amountBase) ? $1 : $0 }.categoryId
             }
             seen.amount = r2(seen.amount + t.amount)
             seen.accountAmount = nil      // per leg; a merged row is several
@@ -763,5 +773,34 @@ public extension Selectors {
             acc[key] = seen
         }
         return order.compactMap { acc[$0] }
+    }
+
+    /// A row's category shares, signed like its amount: its `splits`, or its one
+    /// category as a single share named by the row's id. An uncategorised row is
+    /// a share with no category, so the shares still add up to the amount.
+    private static func categoryShares(of t: Tx) -> [TxSplit] {
+        if let splits = t.splits, !splits.isEmpty { return splits }
+        return [TxSplit(id: t.id, categoryId: t.category, amount: t.amount, amountBase: t.amount)]
+    }
+
+    /// One share per category, in the order each first appears; a summed share
+    /// keeps the first piece's id. Its typed figure (`origAmount`) is dropped:
+    /// pieces typed on different cards need not share a currency.
+    private static func sumByCategory(_ shares: [TxSplit]) -> [TxSplit] {
+        var order: [String?] = []
+        var out: [String?: TxSplit] = [:]
+        for s in shares {
+            guard var seen = out[s.categoryId] else {
+                order.append(s.categoryId)
+                out[s.categoryId] = s
+                continue
+            }
+            seen.amount = r2(seen.amount + s.amount)
+            seen.amountBase = r2(seen.amountBase + s.amountBase)
+            seen.origAmount = nil
+            seen.origCurrency = nil
+            out[s.categoryId] = seen
+        }
+        return order.compactMap { out[$0] }
     }
 }

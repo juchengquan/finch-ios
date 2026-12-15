@@ -1,0 +1,84 @@
+{
+  "name": "grid-split-and-single",
+  "selector": "byPurchase",
+  "input": {
+    "txns": [
+      {
+        "id": "r1-p",
+        "merchant": "Market",
+        "category": "transport",
+        "amount": -65,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "r1",
+        "groupId": "grp-r",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "r1-f",
+            "categoryId": "food",
+            "amount": -30,
+            "amountBase": -30,
+            "description": null
+          },
+          {
+            "id": "r1-t",
+            "categoryId": "transport",
+            "amount": -35,
+            "amountBase": -35,
+            "description": null
+          }
+        ]
+      },
+      {
+        "id": "r2-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -35,
+        "account": "a2",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "r2",
+        "groupId": "grp-r",
+        "kind": "expense",
+        "accountLegCount": 1
+      }
+    ]
+  },
+  "expected": [
+    {
+      "id": "r1-p",
+      "merchant": "Market",
+      "category": "food",
+      "amount": -100,
+      "account": "a1",
+      "date": "2026-05-13",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "r1",
+      "groupId": "grp-r",
+      "kind": "expense",
+      "accountLegCount": 1,
+      "splits": [
+        {
+          "id": "r1-f",
+          "categoryId": "food",
+          "amount": -65,
+          "amountBase": -65,
+          "description": null
+        },
+        {
+          "id": "r1-t",
+          "categoryId": "transport",
+          "amount": -35,
+          "amountBase": -35,
+          "description": null
+        }
+      ]
+    }
+  ]
+}

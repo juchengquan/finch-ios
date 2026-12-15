@@ -1,0 +1,100 @@
+{
+  "name": "grid-2x2",
+  "selector": "byPurchase",
+  "input": {
+    "txns": [
+      {
+        "id": "k1-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -50,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "k1",
+        "groupId": "grp-2x2",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "k1-f",
+            "categoryId": "food",
+            "amount": -30,
+            "amountBase": -30,
+            "description": null
+          },
+          {
+            "id": "k1-t",
+            "categoryId": "transport",
+            "amount": -20,
+            "amountBase": -20,
+            "description": null
+          }
+        ]
+      },
+      {
+        "id": "k2-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -50,
+        "account": "a2",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "k2",
+        "groupId": "grp-2x2",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "k2-f",
+            "categoryId": "food",
+            "amount": -30,
+            "amountBase": -30,
+            "description": null
+          },
+          {
+            "id": "k2-t",
+            "categoryId": "transport",
+            "amount": -20,
+            "amountBase": -20,
+            "description": null
+          }
+        ]
+      }
+    ]
+  },
+  "expected": [
+    {
+      "id": "k1-p",
+      "merchant": "Market",
+      "category": "food",
+      "amount": -100,
+      "account": "a1",
+      "date": "2026-05-13",
+      "pending": false,
+      "ledgerId": "personal",
+      "entryId": "k1",
+      "groupId": "grp-2x2",
+      "kind": "expense",
+      "accountLegCount": 1,
+      "splits": [
+        {
+          "id": "k1-f",
+          "categoryId": "food",
+          "amount": -60,
+          "amountBase": -60,
+          "description": null
+        },
+        {
+          "id": "k1-t",
+          "categoryId": "transport",
+          "amount": -40,
+          "amountBase": -40,
+          "description": null
+        }
+      ]
+    }
+  ]
+}

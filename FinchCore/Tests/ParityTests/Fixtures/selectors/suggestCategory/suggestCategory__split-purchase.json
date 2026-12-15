@@ -1,0 +1,44 @@
+{
+  "name": "split-purchase",
+  "selector": "suggestCategory",
+  "input": {
+    "txns": [
+      {
+        "id": "sp-p",
+        "merchant": "Market",
+        "category": "food",
+        "amount": -100,
+        "account": "a1",
+        "date": "2026-05-13",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "sp",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "sp-f",
+            "categoryId": "food",
+            "amount": -60,
+            "amountBase": -60,
+            "description": null
+          },
+          {
+            "id": "sp-t",
+            "categoryId": "transport",
+            "amount": -40,
+            "amountBase": -40,
+            "description": null
+          }
+        ]
+      }
+    ],
+    "ledgerId": "personal",
+    "description": "Market"
+  },
+  "expected": {
+    "categoryId": "food",
+    "count": 1,
+    "confidence": 0.5
+  }
+}

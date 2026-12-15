@@ -131,9 +131,9 @@
     "from": "2026-01-01",
     "to": "2026-05-15",
     "base": 2000,
-    "used": 640,
-    "remaining": 1360,
-    "pct": 32,
+    "used": 600,
+    "remaining": 1400,
+    "pct": 30,
     "over": false
   }
 }

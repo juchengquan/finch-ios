@@ -41,7 +41,7 @@ public enum Pack {
         /// them, and only when SQLite couldn't open it to fold its `-wal` in (a normal
         /// export checkpoints into a single file). No importer reads them, the
         /// manifest doesn't list them, and the web's `buildPack` has no equivalent.
-        /// The shape is documented in `IOS_MACOS_WIRE_FORMAT.md` §4.1.
+        /// The shape is documented in `contract/pack-format.md` §4.1.
         public var dbSidecars: [String: Data]
         public var meta: Meta
         public init(dbBytes: Data, attachmentFiles: [AttachmentFile] = [],

@@ -170,9 +170,13 @@ Two layers: the **`FinchCore` engine** (SwiftPM) and the **`FinchApp` shell**.
 Behavioral mirror of the web DB layer, verified against fixtures the web exports
 (`frontend/scripts/export-fixtures.ts`). Modules:
 
-- **`Storage/`** — `Schema.swift`: the web `SCHEMA` DDL **byte-for-byte** (double-entry
-  `entries`/`postings`, two-phase `sealed` write, balance/currency triggers, FTS5);
-  `Schema.version` must equal web `SCHEMA_VERSION` (currently `2026-07-23T00:00:00Z`).
+- **`Storage/`** — `Schema+Generated.swift` is **generated** from `contract/schema.sql`
+  (and `baseline.sql`, `versions.json`, `steps/`) by `bun contract/tools/generate.ts` (run
+  from the repo root; `--check` in CI): `Schema.ddl` (double-entry `entries`/`postings`,
+  two-phase `sealed` write, balance/currency triggers, FTS5), `BaselineSchema`,
+  `Schema.version`/`frozenVersion`, `ContractSteps.all` and the shape hashes. `Schema.swift`
+  only applies it. `Contract*.swift` hold the contract runner, shape check, dump and era
+  harness (`swift run contract-eras [--check]`); see `contract/README.md`.
   `Migrations.swift` (fresh-DB init via `Migrations.runAll`), `Pack.swift` (`.finch` ZIP;
   snake_case manifest via explicit `CodingKeys`, **never** `.convertFromSnakeCase`),
   `Audit.swift` (10-code ledger sweep, verbatim; `jsNum()` matches JS `Number.toString`
@@ -193,8 +197,8 @@ Behavioral mirror of the web DB layer, verified against fixtures the web exports
   budget/forecast/insights/holdings/reconcile). Compute from these; don't store figures.
 - **`Rules/`** (conditional rules), **`Export/`** (CSV).
 
-**Don't hand-edit** `Schema.ddl`, `Pack`, or `Audit` — generated/verbatim from the TS
-source; re-emit from the web side. Parity = four `ParityTests/` gates: selectors, audit,
+**Don't hand-edit** `Schema+Generated.swift` (change `contract/` and regenerate), `Pack`, or
+`Audit` (verbatim ports of the TS source). Parity = four `ParityTests/` gates: selectors, audit,
 projection, and a write round-trip replaying `WRITE_SEQUENCE` through Swift `Apply` with
 an id-/timestamp-agnostic snapshot compare.
 

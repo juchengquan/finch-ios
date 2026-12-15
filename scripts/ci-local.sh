@@ -271,6 +271,19 @@ else
   head -40 "$RUN_DIR/fixtures.log" | sed 's/^/    /'
 fi
 
+# --- 1c. contract copies generated (seconds, no Xcode) -----------------------
+# The same check as the PR `guards` job: both apps build from GENERATED copies
+# of contract/ (Schema+Generated.swift, contract.generated.ts), so editing
+# contract/schema.sql or a step without regenerating fails here. Needs the
+# frontend deps, like 1b.
+step "Contract - generated copies match contract/"
+if (cd "$REPO" && bun contract/tools/generate.ts --check) >"$RUN_DIR/contract.log" 2>&1; then
+  pass "both generated copies match contract/"
+else
+  fail "contract/ changed without regenerating"
+  head -20 "$RUN_DIR/contract.log" | sed 's/^/    /'
+fi
+
 # --- 2. FinchCore + ParityTests ---------------------------------------------
 step "FinchCore unit tests + ParityTests (swift test)"
 if swift test >"$RUN_DIR/swift.log" 2>&1; then
@@ -278,6 +291,18 @@ if swift test >"$RUN_DIR/swift.log" 2>&1; then
 else
   fail "swift test"
   grep -E "error:|failed" "$RUN_DIR/swift.log" | head -5
+fi
+
+# --- 2b. iOS post-frozen era databases current (macOS only) ------------------
+# The era harness reads the COMMITTED iOS post-frozen databases, which only
+# Swift can make; PRs are ubuntu-only, so this and the post-merge `ios` job are
+# where a stale one is caught (contract design §5.3).
+step "Contract - iOS post-frozen era databases are current"
+if swift run contract-eras --check >"$RUN_DIR/contract-eras.log" 2>&1; then
+  pass "$(tail -1 "$RUN_DIR/contract-eras.log")"
+else
+  fail "an iOS post-frozen era database is stale"
+  grep -E "stale|Regenerate|error" "$RUN_DIR/contract-eras.log" | head -12 | sed 's/^/    /'
 fi
 
 # --- 3. project + simulator --------------------------------------------------

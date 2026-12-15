@@ -35,6 +35,13 @@ let package = Package(
             // fresh export.
             resources: [.copy("Eras"), .copy("VersionProbe")]
         ),
+        // `swift run contract-eras [--check]`: writes the committed iOS post-frozen era
+        // databases under contract/fixtures/eras/ (macOS only; see its main.swift).
+        .executableTarget(
+            name: "contract-eras",
+            dependencies: ["FinchCore"],
+            path: "FinchCore/Tools/ContractEras"
+        ),
         // The macOS parity target (DESIGN §8.5). Consumes Task 0's generated
         // fixtures via Bundle.module; `Fixtures/` is created + committed by Task 0.
         .testTarget(

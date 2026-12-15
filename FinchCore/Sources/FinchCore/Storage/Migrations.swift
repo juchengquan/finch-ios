@@ -18,8 +18,11 @@ public enum Migrations {
         // per-step stamp could mark a half-migrated file as done. `runAll` stamps
         // once, after the list (plans/2026-12-15-contract-and-versions-design.md
         // §3.2 item 1).
+        // Its DDL is the contract's frozen baseline (contract/baseline.sql), not the
+        // newest schema: a frozen step's result must not move when the schema does
+        // (design §3.2 item 2).
         migrator.registerMigration("baseline-2026-06-14") { db in
-            try Schema.apply(to: db)
+            try BaselineSchema.apply(to: db)
         }
 
         // First post-baseline migration: group colors (web migration
@@ -417,7 +420,7 @@ END
     /// alter a CHECK, and this table is the spine — 7 indexes, 4 triggers, an FTS
     /// shadow and three tables cascading from it — so rather than transcribe the
     /// DDL (which drifts the moment Schema.swift changes) it renames the old table
-    /// aside and lets the CANONICAL schema recreate the real one.
+    /// aside and lets the baseline schema recreate the real one.
     ///
     /// Exposed for the same reason as `addEntryGroupId`: on a fresh database the
     /// baseline already creates the widened table, so the migration records itself
@@ -432,7 +435,7 @@ END
         guard !ddl.contains("'refund','interledger'") else { return }
 
         // Indexes and triggers TRAVEL with a rename, so their names would still be
-        // taken and `Schema.apply`'s CREATE … IF NOT EXISTS would silently skip
+        // taken and `BaselineSchema.apply`'s CREATE … IF NOT EXISTS would silently skip
         // them — leaving the rebuilt table without its seal check or its search
         // sync. Drop them first; the canonical schema puts them back.
         // All SIX: the two pending_kind triggers were missing from this list, so
@@ -461,8 +464,9 @@ END
         try db.execute(sql: "ALTER TABLE entries RENAME TO entries_old")
         // Every other statement in the DDL is CREATE … IF NOT EXISTS, so applying
         // the whole schema recreates exactly the one table that is missing, plus
-        // its indexes and triggers, and no-ops for everything else.
-        try Schema.apply(to: db)
+        // its indexes and triggers, and no-ops for everything else. The frozen
+        // baseline, not the newest schema (design §3.2 item 2).
+        try BaselineSchema.apply(to: db)
         // The copy below fires tr_entry_fts_insert per row, and the shadow still
         // holds the pre-rebuild rows — clear it so the triggers repopulate it once.
         try db.execute(sql: "DELETE FROM entries_fts")

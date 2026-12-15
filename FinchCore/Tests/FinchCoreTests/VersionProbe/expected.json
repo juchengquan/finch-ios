@@ -1,0 +1,71 @@
+{
+  "readerVersion": "2026-10-19T00:00:00Z",
+  "databases": {
+    "frozen.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admit": { "admit": true }
+    },
+    "frozen-plus-one.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:01Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:01Z", "freshVisit": false, "lowered": false },
+      "admit": { "refuse": "needsNewerApp", "floor": "2026-10-19T00:00:01Z" }
+    },
+    "newer-admitting-floor.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:01Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admit": { "admit": true }
+    },
+    "lowered.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": true, "lowered": true },
+      "admit": { "admit": true }
+    },
+    "lowered-pending.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": "2026-10-19T00:00:00Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": true },
+      "admit": { "admit": true }
+    },
+    "pre-double-entry.sqlite3": {
+      "probe": { "kind": "preDoubleEntry" },
+      "admit": { "refuse": "predatesDoubleEntry" }
+    },
+    "malformed-version.sqlite3": {
+      "probe": { "kind": "malformed", "reason": "unreadableVersion" },
+      "admit": { "refuse": "unreadableVersion" }
+    },
+    "inconsistent.sqlite3": {
+      "probe": { "kind": "malformed", "reason": "inconsistent" },
+      "admit": { "refuse": "unreadableVersion" }
+    },
+    "floor-without-contract.sqlite3": {
+      "probe": { "kind": "malformed", "reason": "inconsistent" },
+      "admit": { "refuse": "unreadableVersion" }
+    },
+    "floor-above-contract.sqlite3": {
+      "probe": { "kind": "malformed", "reason": "inconsistent" },
+      "admit": { "refuse": "unreadableVersion" }
+    },
+    "no-metadata.sqlite3": {
+      "probe": { "kind": "file", "schema": "", "contract": null, "floor": "", "freshVisit": false, "lowered": false },
+      "admit": { "admit": true }
+    },
+    "wal-no-sidecars.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admit": { "admit": true }
+    },
+    "hot-journal.sqlite3": {
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admit": { "admit": true }
+    }
+  },
+  "packs": {
+    "empty.finch": {
+      "packFormatVersion": "1",
+      "minReaderVersion": null,
+      "probeImport": { "kind": "noLedger" },
+      "admitWithManifest": { "refuse": "noLedger" }
+    },
+    "format-2.finch": {
+      "packFormatVersion": "2",
+      "minReaderVersion": "2026-10-19T00:00:01Z",
+      "probeImport": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admitWithManifest": { "refuse": "needsNewerApp", "floor": "2026-10-19T00:00:01Z" }
+    }
+  }
+}

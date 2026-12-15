@@ -169,7 +169,7 @@ enum LaunchSequence {
         let db = store.liveDBURL
         // WAL mode keeps committed frames in the sidecars; removing only the main file
         // leaves them to be replayed into the "fresh" database on the next open.
-        for suffix in ["", "-wal", "-shm"] {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
             try? fm.removeItem(at: URL(fileURLWithPath: db.path + suffix))
         }
         try? fm.removeItem(at: AppGroup.widgetSnapshotURL)

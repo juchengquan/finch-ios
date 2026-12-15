@@ -86,15 +86,83 @@ final class PackTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: extracted.dbPath), db)
     }
 
+    /// A `-journal` travels too (version-checks design §2.2.2): a kept copy of a file
+    /// a crash left mid-write can then still be rolled back.
+    func test_aPackCarriesTheDatabasesJournal() throws {
+        let journal = Data("journal bytes".utf8)
+        let built = try Pack.build(.init(dbBytes: Data(), dbSidecars: ["-journal": journal], meta: Self.meta))
+        let archive = try Archive(data: built.bytes, accessMode: .read)
+        XCTAssertEqual(try Self.entry(archive, "finch.sqlite3-journal"), journal)
+    }
+
     /// Only SQLite's own sidecars: anything else would be an unlisted file a reader
     /// might take for part of the pack.
-    func test_aSidecarThatIsNotWalOrShmIsRefused() {
-        for suffix in ["-journal", "/../evil", ""] {
+    func test_aSidecarThatIsNotSQLitesOwnIsRefused() {
+        for suffix in ["-wal2", "/../evil", ""] {
             XCTAssertThrowsError(try Pack.build(.init(dbBytes: Data(), dbSidecars: [suffix: Data()],
                                                       meta: Self.meta)), suffix) { error in
                 guard case PackError.manifestInvalid = error else { return XCTFail("\(error)") }
             }
         }
+    }
+
+    // MARK: - Pack format "2" (version-checks design §1.6)
+
+    /// A bare pack: a 3-byte database and this manifest over the stock fields.
+    private static func manifestPack(_ fields: [String: Any?]) throws -> Data {
+        let db = Data([1, 2, 3])
+        var manifest: [String: Any] = [
+            "pack_format_version": "1", "app_name": "finch", "app_version": "0",
+            "schema_version": "2026-10-19T00:00:00Z", "exported_at": "",
+            "db": ["filename": Pack.dbFilename, "byte_size": 3, "sha256": Pack.sha256Hex(db), "row_counts": [String: Int]()],
+            "attachments": ["count": 0, "total_bytes": 0, "items": [Any]()],
+        ]
+        for (k, v) in fields { manifest[k] = v ?? nil }
+        let archive = try Archive(accessMode: .create)
+        for (name, data) in [(Pack.dbFilename, db), (Pack.manifestFilename, try JSONSerialization.data(withJSONObject: manifest))] {
+            try archive.addEntry(with: name, type: .file, uncompressedSize: Int64(data.count)) { pos, size in
+                data.subdata(in: Int(pos) ..< min(Int(pos) + size, data.count))
+            }
+        }
+        return try XCTUnwrap(archive.data)
+    }
+
+    func test_parse_readsFormat2_withItsOptionalMinReaderVersion() throws {
+        let parsed = try Pack.parse(try Self.manifestPack([
+            "pack_format_version": "2", "schema_version": "2027-01-10T00:00:00Z",
+            "min_reader_version": "2027-01-10T00:00:00Z"]))
+        XCTAssertEqual(parsed.manifest.packFormatVersion, "2")
+        XCTAssertEqual(parsed.manifest.minReaderVersion, "2027-01-10T00:00:00Z")
+    }
+
+    func test_parse_bothVersionFieldsAreOptionalToAReader() throws {
+        let parsed = try Pack.parse(try Self.manifestPack(["schema_version": nil]))
+        XCTAssertNil(parsed.manifest.schemaVersion)
+        XCTAssertNil(parsed.manifest.minReaderVersion)
+    }
+
+    func test_parse_stillRefusesAFormatItDoesNotKnow_namingTheOnesItDoes() throws {
+        XCTAssertThrowsError(try Pack.parse(try Self.manifestPack(["pack_format_version": "3"]))) { error in
+            XCTAssertEqual(error as? PackError,
+                           .unsupportedVersion("Unsupported pack format version 3 (this app understands 1, 2)"))
+        }
+    }
+
+    func test_build_a1PackWithoutAFloorIsUnchanged_aFloorAndAFormatAreWrittenWhenGiven() throws {
+        let meta = Pack.BuildInput.Meta(appVersion: "0", schemaVersion: "2026-10-19T00:00:00Z",
+                                        exportedAt: "", exportedFrom: nil, rowCounts: [:])
+        let one = try Pack.build(.init(dbBytes: Data([1]), meta: meta))
+        XCTAssertEqual(one.manifest.packFormatVersion, "1")
+        let json = try XCTUnwrap(String(data: try Self.entry(try Archive(data: one.bytes, accessMode: .read),
+                                                             Pack.manifestFilename), encoding: .utf8))
+        XCTAssertFalse(json.contains("min_reader_version"), json)
+
+        var twoMeta = meta
+        twoMeta.minReaderVersion = "2027-01-10T00:00:00Z"
+        twoMeta.packFormatVersion = "2"
+        let parsed = try Pack.parse(try Pack.build(.init(dbBytes: Data([1]), meta: twoMeta)).bytes)
+        XCTAssertEqual(parsed.manifest.packFormatVersion, "2")
+        XCTAssertEqual(parsed.manifest.minReaderVersion, "2027-01-10T00:00:00Z")
     }
 
     private static func entry(_ archive: Archive, _ name: String) throws -> Data {

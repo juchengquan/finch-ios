@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import GRDB
 @testable import FinchApp
 import FinchCore
 
@@ -45,5 +46,28 @@ final class ExportButtonTests: XCTestCase {
         XCTAssertEqual(parsed.manifest.attachments.items.first?.sha256, sha)
 
         try? FileManager.default.removeItem(at: abs)   // tidy the shared attachments dir
+    }
+
+    /// S6 of the version-checks design (§3.1): the manifest copies the versions from
+    /// the exported database, never this app's constants. A file a newer finch
+    /// stamped, with a floor this build admits, exports as that file.
+    func test_packCloneCopiesTheDatabasesVersions() throws {
+        let newer = "2027-02-01T00:00:00Z"
+        let clone = FileManager.default.temporaryDirectory.appendingPathComponent("s6-\(UUID().uuidString).sqlite3")
+        defer { for sfx in ["", "-wal", "-shm", "-journal"] { try? FileManager.default.removeItem(atPath: clone.path + sfx) } }
+        let q = try DatabaseQueue(path: clone.path)
+        try Migrations.runAll(on: q)
+        try q.write { db in
+            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
+            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
+            try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
+                           arguments: [newer, newer, Schema.frozenVersion])
+        }
+        try q.close()
+
+        let manifest = try Pack.parse(try FinchStore.packClone(at: clone, attachments: [])).manifest
+        XCTAssertEqual(manifest.schemaVersion, newer)
+        XCTAssertEqual(manifest.minReaderVersion, Schema.frozenVersion)
+        XCTAssertEqual(manifest.packFormatVersion, "1")
     }
 }

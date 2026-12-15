@@ -28,9 +28,12 @@ let package = Package(
             dependencies: ["FinchCore"],
             path: "FinchCore/Tests/FinchCoreTests",
             // Ledgers made by an older finch, from that era's own code
-            // (frontend/scripts/make-era-fixture.ts). Not exporter output, so not
-            // under ParityTests/Fixtures, whose files must match a fresh export.
-            resources: [.copy("Eras")]
+            // (frontend/scripts/make-era-fixture.ts), and the version-probe
+            // fixtures, shared with the web (frontend/scripts/make-probe-fixtures.ts)
+            // and checked against the same expected.json. Neither is exporter output,
+            // so neither lives under ParityTests/Fixtures, whose files must match a
+            // fresh export.
+            resources: [.copy("Eras"), .copy("VersionProbe")]
         ),
         // The macOS parity target (DESIGN §8.5). Consumes Task 0's generated
         // fixtures via Bundle.module; `Fixtures/` is created + committed by Task 0.

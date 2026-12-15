@@ -641,7 +641,8 @@ The pack is a ZIP file with these entries, in this order:
   segments (line 227) and MUST resolve to a path under `destDir`
   (line 291).
 - **Optional database sidecars** — a pack MAY also carry
-  `finch.sqlite3-wal` and/or `finch.sqlite3-shm` (DEFLATE), right
+  `finch.sqlite3-wal`, `finch.sqlite3-shm` and/or `finch.sqlite3-journal`
+  (DEFLATE), right
   after `finch.sqlite3` and before any attachment. Only iOS/macOS
   writes them, and only when exporting a **kept copy** of a database
   the app couldn't open (#875): when SQLite can open that copy, its
@@ -686,10 +687,11 @@ export interface ManifestAttachment {
 }
 
 export interface PackManifest {
-  pack_format_version: string;       // '1' (PACK_FORMAT_VERSION, line 19)
+  pack_format_version: string;       // '1' or '2' (PACK_FORMAT_VERSIONS)
   app_name: string;                   // 'finch' (line 126)
   app_version: string;                // input.meta.appVersion
-  schema_version: string;             // input.meta.schemaVersion
+  schema_version?: string;            // input.meta.schemaVersion; optional to a reader
+  min_reader_version?: string;        // input.meta.minReaderVersion; omitted when none
   exported_at: string;                // ISO 8601, e.g. '2026-06-12T18:42:00Z'
   exported_from?: {
     device: 'web' | 'ios' | 'macos';
@@ -712,20 +714,37 @@ export interface PackManifest {
 
 **Field rules**:
 
-- `pack_format_version` — string. Currently `'1'`. The receiver
-  refuses any version it doesn't understand (line 202-207).
+- `pack_format_version` — string, `'1'` or `'2'`. Both have the same
+  layout. A writer uses `'2'` when the exported database's floor is
+  above `FROZEN_VERSION` (`2026-10-19T00:00:00Z`), and for every
+  database the probe doesn't admit (one that needs a newer finch,
+  predates double-entry, has a malformed version, or can't be read
+  even after the recovery open), so that builds that can't check a
+  floor refuse it; otherwise `'1'`
+  (plans/2026-12-15-contract-and-versions-design.md §1.6). Builds from
+  before the version checks read only `'1'`. The receiver refuses any
+  version it doesn't understand (`PACK_FORMAT_VERSIONS`,
+  `Pack.formatVersions`).
 - `app_name` — string. MUST be `'finch'`; the receiver refuses
   anything else (line 208-210).
 - `app_version` — string. The web sets this from
   `package.json`'s `version`. The iOS port sets it from
   `Bundle.main.infoDictionary["CFBundleShortVersionString"]`.
-- `schema_version` — string. The web's `SCHEMA_VERSION` constant
-  (per `lib/db/core/schema.ts`). For a database the exporter couldn't
+- `schema_version` — string, optional to a reader. Copied from the
+  exported database: its `db_metadata.contract_version` when it has
+  one, otherwise its `db_metadata.schema_version`, never the
+  exporter's own constant (design §3.1, S6). For a database the exporter couldn't
   open (an iOS/macOS kept-copy export, §4.1), it is `"unknown"`: the
   exporter never upgraded the database, so it can't vouch for its
   version. Readers take the version from the database itself
   (`db_metadata.schema_version`, after the import's own upgrade) and
   never from this field.
+- `min_reader_version` — string, optional. Copied from the exported
+  database's `db_metadata.min_reader_version`; omitted when it has
+  none, and for an as-is export. The database is authoritative: this
+  copy only allows an early refusal, the stricter of the two wins, and
+  a value that isn't a `YYYY-MM-DDTHH:MM:SSZ` version (or is
+  `"unknown"`) makes no claim (design §1.1, §1.5).
 - `exported_at` — ISO 8601 with timezone (e.g., `'2026-06-12T18:42:00Z'`).
   The iOS port uses `ISO8601DateFormatter` with
   `.withInternetDateTime` options.
@@ -871,10 +890,10 @@ export async function parsePack(zipBytes: Uint8Array): Promise<ParsedPack> {
   if (typeof manifest.pack_format_version !== 'string') {
     throw new PackError('manifest.pack_format_version missing');
   }
-  if (manifest.pack_format_version !== PACK_FORMAT_VERSION) {
+  if (!PACK_FORMAT_VERSIONS.includes(manifest.pack_format_version)) {
     throw new PackError(
       `Unsupported pack format version ${manifest.pack_format_version} ` +
-        `(this app understands ${PACK_FORMAT_VERSION})`,
+        `(this app understands ${PACK_FORMAT_VERSIONS.join(', ')})`,
     );
   }
   if (manifest.app_name !== 'finch') {

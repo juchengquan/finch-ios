@@ -13,11 +13,13 @@ public enum Migrations {
     public static func makeMigrator(clearsReviewBacklog: Bool = false) -> DatabaseMigrator {
         var migrator = DatabaseMigrator()
 
-        // The single baseline migration: apply the full canonical schema, then
-        // port `ensureMetadataRow` (schema.ts:665).
+        // The single baseline migration: apply the full canonical schema. No
+        // frozen step stamps a version: GRDB commits each step on its own, so a
+        // per-step stamp could mark a half-migrated file as done. `runAll` stamps
+        // once, after the list (plans/2026-12-15-contract-and-versions-design.md
+        // §3.2 item 1).
         migrator.registerMigration("baseline-2026-06-14") { db in
             try Schema.apply(to: db)
-            try Self.ensureMetadataRow(db)
         }
 
         // First post-baseline migration: group colors (web migration
@@ -28,7 +30,6 @@ public enum Migrations {
                 do { try db.execute(sql: "ALTER TABLE \(table) ADD COLUMN color TEXT") }
                 catch { if !"\(error)".contains("duplicate column") { throw error } }
             }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Budget match columns (web migration 2026-07-21): income budgets (goals)
@@ -39,7 +40,6 @@ public enum Migrations {
                 do { try db.execute(sql: "ALTER TABLE budgets ADD COLUMN \(col) TEXT") }
                 catch { if !"\(error)".contains("duplicate column") { throw error } }
             }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Scheduled occurrence link (web migration 2026-07-22). Additive +
@@ -48,7 +48,6 @@ public enum Migrations {
         migrator.registerMigration("2026-07-22-entry-occurrence-date") { db in
             do { try db.execute(sql: "ALTER TABLE entries ADD COLUMN occurrence_date TEXT") }
             catch { if !"\(error)".contains("duplicate column") { throw error } }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Global merchants, healed (web migration 2026-07-23). #533 (schema
@@ -96,7 +95,6 @@ public enum Migrations {
                 try db.execute(sql: "PRAGMA legacy_alter_table = \(legacyBefore ? "ON" : "OFF")")
                 try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_counterparty_name ON counterparties(name)")
             }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // A scheduled template's intended time-of-day. Additive + nullable: existing
@@ -104,7 +102,6 @@ public enum Migrations {
         migrator.registerMigration("2026-08-01-scheduled-start-time") { db in
             do { try db.execute(sql: "ALTER TABLE scheduled_templates ADD COLUMN start_time TEXT") }
             catch { if !"\(error)".contains("duplicate column") { throw error } }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // A budget cycle's turnover time. Additive + nullable: NULL means midnight,
@@ -114,7 +111,6 @@ public enum Migrations {
                 do { try db.execute(sql: "ALTER TABLE budgets ADD COLUMN \(col) TEXT") }
                 catch { if !"\(error)".contains("duplicate column") { throw error } }
             }
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // A purchase paid from several accounts takes a single category. The rules
@@ -131,7 +127,6 @@ public enum Migrations {
         // A header-only edit still works; the doubled totals persist either way.
         migrator.registerMigration("2026-08-03-collapse-both-axes-entries") { db in
             try Self.collapseBothAxesEntries(db)
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Links the transactions of one grid purchase (see Schema's `group_id`).
@@ -139,7 +134,6 @@ public enum Migrations {
         // web pack may already carry it while lacking GRDB's bookkeeping table.
         migrator.registerMigration("2026-08-03-entry-group-id") { db in
             try Self.addEntryGroupId(db)
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Account detail fields + budgets.notes (web migration 2026-08-12).
@@ -147,14 +141,12 @@ public enum Migrations {
         // nothing is backfilled.
         migrator.registerMigration("2026-08-12-detail-fields") { db in
             try Self.addDetailFields(db)
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // entries.pending_kind (web migration 2026-08-12T01). Additive and nullable;
         // the refresh backfills it from the date, so nothing is migrated in place.
         migrator.registerMigration("2026-08-12-pending-kind") { db in
             try Self.addPendingKind(db)
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // Cross-ledger transfers (plans/ios-macos/2026-08-12-cross-ledger-transfers-design.md).
@@ -163,7 +155,6 @@ public enum Migrations {
         migrator.registerMigration("2026-08-12-entries-interledger-link") { db in
             do { try db.execute(sql: "ALTER TABLE entries ADD COLUMN interledger_link_id TEXT") }
             catch { if !"\(error)".contains("duplicate column") { throw error } }
-            try Self.ensureMetadataRow(db)
         }
 
         // Widen entries.kind to admit the interledger half. GRDB runs migrations
@@ -172,7 +163,6 @@ public enum Migrations {
         // with checks live the DROP would take every posting with it.
         migrator.registerMigration("2026-08-12-entries-interledger-kind") { db in
             try Self.widenEntryKind(db)
-            try Self.ensureMetadataRow(db)
         }
 
         // Widen categories.system to admit the 4th marker. SQLite cannot ALTER a
@@ -211,7 +201,6 @@ public enum Migrations {
                 try db.execute(sql: "CREATE UNIQUE INDEX IF NOT EXISTS idx_cat_system ON categories(ledger_id, system) WHERE system IS NOT NULL")
                 try db.execute(sql: "CREATE INDEX IF NOT EXISTS idx_cat_ledger ON categories(ledger_id)")
             }
-            try Self.ensureMetadataRow(db)
         }
 
         // Quarterly and yearly items carry on from the day they actually ran (web
@@ -220,7 +209,6 @@ public enum Migrations {
         // day_of_month = 1. Data only; see `repairQuarterlyStartDays`.
         migrator.registerMigration("2026-10-19-quarterly-start-day") { db in
             try Self.repairQuarterlyStartDays(db)
-            try Self.ensureMetadataRow(db)   // re-stamp schema_version
         }
 
         // The review queue (#809) arrived on iOS long after `reviewed_at`, so an
@@ -389,19 +377,40 @@ END
         }
     }
 
-    /// Port of `ensureMetadataRow` (schema.ts:665): INSERT the id=1 metadata row
-    /// (app_name + schema_version + app_version); UPDATE on conflict. Phase 1.0
-    /// only ever hits the INSERT path (the baseline runs on a fresh DB).
+    /// Port of `ensureMetadataRow` (schema.ts): INSERT the id=1 metadata row, stamped
+    /// `Schema.version`, when it is missing; on an existing row, record only which
+    /// app last upgraded the file. It never writes a version there: a file a newer
+    /// finch stamped keeps its stamp, and a version only ever goes up (S3, design §3.1).
     static func ensureMetadataRow(_ db: Database) throws {
         let now = ISO8601DateFormatter().string(from: Date())
         try db.execute(sql: """
             INSERT INTO db_metadata (id, app_name, schema_version, app_version, created_at, updated_at)
             VALUES (1, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
-              schema_version = excluded.schema_version,
               app_version = excluded.app_version,
               updated_at = excluded.updated_at
             """, arguments: [Schema.appName, Schema.version, FinchCore.version, now, now])
+    }
+
+    /// The frozen list's one stamp, after `migrate` returns (design §3.2 item 1):
+    /// `Schema.frozenVersion`, as a MAX, inserting the row if it is missing. It runs
+    /// only when a step did or the stamp would raise the version, so a launch with
+    /// nothing to do still writes nothing.
+    static func stampFrozenOnce(_ db: Database, stepsRan: Bool) throws {
+        let current: DatabaseValue? = try db.tableExists("db_metadata")
+            ? Row.fetchOne(db, sql: "SELECT schema_version FROM db_metadata WHERE id = 1")?["schema_version"] : nil
+        // Whether the MAX below would change it, decided as SQLite does: no row, NULL
+        // or any non-text value sorts below the version; text compares byte-wise.
+        let raises: Bool
+        if case .string(let s)? = current?.storage {
+            raises = s.utf8.lexicographicallyPrecedes(Schema.frozenVersion.utf8)
+        } else {
+            raises = true
+        }
+        guard stepsRan || raises else { return }
+        try ensureMetadataRow(db)
+        try db.execute(sql: "UPDATE db_metadata SET schema_version = MAX(COALESCE(schema_version, ''), ?) WHERE id = 1",
+                       arguments: [Schema.frozenVersion])
     }
 
     /// Rebuild `entries` so its `kind` CHECK admits `interledger`. SQLite cannot
@@ -468,8 +477,11 @@ END
         try db.execute(sql: "PRAGMA legacy_alter_table = OFF")
     }
 
-    /// Run the migration on the given queue. Idempotent.
+    /// Run the migration on the given queue, then stamp once. Idempotent.
     public static func runAll(on dbQueue: DatabaseQueue) throws {
-        try makeMigrator(clearsReviewBacklog: try wasOpenedByIOS(dbQueue)).migrate(dbQueue)
+        let migrator = makeMigrator(clearsReviewBacklog: try wasOpenedByIOS(dbQueue))
+        let stepsRan = try dbQueue.read { try !migrator.hasCompletedMigrations($0) }
+        try migrator.migrate(dbQueue)
+        try dbQueue.write { try stampFrozenOnce($0, stepsRan: stepsRan) }
     }
 }

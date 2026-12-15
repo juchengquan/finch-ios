@@ -12,6 +12,10 @@ public enum Schema {
     public static let version = "2026-10-19T00:00:00Z"
     /// Matches the web's `APP_NAME` (`schema.ts:436`).
     public static let appName = "finch"
+    /// The last version before the contract (plans/2026-12-15-contract-and-versions-design.md
+    /// §1.3): every existing file carries it or less, and the frozen GRDB list stamps
+    /// it once, at its end. Matches the web's `FROZEN_VERSION`.
+    public static let frozenVersion = "2026-10-19T00:00:00Z"
 
     /// The verbatim web `SCHEMA` (raw literal — do not edit by hand;
     /// re-emit from the web to refresh).

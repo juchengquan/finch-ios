@@ -154,8 +154,10 @@ extension FinchStore {
             if let kept = keptReceipts, !fm.fileExists(atPath: dst.path) { try? fm.moveItem(at: kept, to: dst) }
         }
         self.dbQueue = nil   // close the live connection before swapping the file
-        // Drop stale WAL/SHM sidecars so the swapped-in DB isn't shadowed.
-        for sfx in ["-wal", "-shm"] { try? fm.removeItem(at: URL(fileURLWithPath: live.path + sfx)) }
+        // Drop stale sidecars so the swapped-in DB isn't shadowed. A `-journal` too:
+        // nothing ties a rollback journal to the file it came from, and SQLite could
+        // take it for a hot journal of the new one (version-checks design §2.2.2).
+        for sfx in ["-wal", "-shm", "-journal"] { try? fm.removeItem(at: URL(fileURLWithPath: live.path + sfx)) }
 
         var backup: URL?
         if fm.fileExists(atPath: live.path) {
@@ -202,7 +204,7 @@ extension FinchStore {
             .appendingPathComponent("export-\(UUID().uuidString).sqlite3")
         // The clone is a full copy of the database, and every backup makes one.
         defer {
-            for sfx in ["", "-wal", "-shm"] {
+            for sfx in ["", "-wal", "-shm", "-journal"] {
                 try? FileManager.default.removeItem(atPath: cloneURL.path + sfx)
             }
         }
@@ -228,6 +230,9 @@ extension FinchStore {
         // 2. open the clone, stamp export metadata + checkpoint the WAL.
         let clone = try DatabaseQueue(path: cloneURL.path)
         let rowCounts = try Projection.rowCounts(dbQueue: clone)   // 15 canonical tables
+        // The versions the clone carries, never this app's constants (S6): a file a
+        // newer finch stamped exports as that file.
+        let versions = try clone.read { try Pack.ExportVersions.read($0) }
         let exportedAt = ISO8601DateFormatter().string(from: Date())
         let rowCountsJSON = String(
             data: try JSONSerialization.data(withJSONObject: rowCounts), encoding: .utf8) ?? "{}"
@@ -247,7 +252,7 @@ extension FinchStore {
             dbBytes: dbBytes,
             attachmentFiles: attachments,
             meta: Pack.BuildInput.Meta(
-                appVersion: FinchCore.version, schemaVersion: Schema.version,
+                appVersion: FinchCore.version, versions: versions,
                 exportedAt: exportedAt,
                 exportedFrom: PackManifest.ExportedFrom(device: "ios", deviceId: nil, deviceName: nil),
                 rowCounts: rowCounts))).bytes
@@ -290,7 +295,9 @@ extension FinchStore {
 enum UnopenedCopies {
     static let prefix = "finch.sqlite3.unopened-"
     static let keepCount = 3
-    private static let sidecars = ["-wal", "-shm"]
+    /// `-journal` too, so a copy of a file a crash left mid-write can still be
+    /// rolled back (version-checks design §2.2.2).
+    private static let sidecars = ["-wal", "-shm", "-journal"]
     static let receiptsSuffix = ".attachments"
     /// What is stored beside a copy under its name: its sidecars and its receipts.
     private static let companions = sidecars + [receiptsSuffix]

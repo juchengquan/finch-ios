@@ -734,7 +734,9 @@ export interface PackManifest {
   exported database: its `db_metadata.contract_version` when it has
   one, otherwise its `db_metadata.schema_version`, never the
   exporter's own constant (design §3.1, S6). For a database the exporter couldn't
-  open (an iOS/macOS kept-copy export, §4.1), it is `"unknown"`: the
+  open (an iOS/macOS kept-copy export, §4.1; or, on the web, the as-is
+  export of a ledger it refused and the `finch-<stamp>.kept.finch.bak`
+  copy it keeps before replacing one, design §2.3), it is `"unknown"`: the
   exporter never upgraded the database, so it can't vouch for its
   version. Readers take the version from the database itself
   (`db_metadata.schema_version`, after the import's own upgrade) and
@@ -763,7 +765,8 @@ export interface PackManifest {
   (line 230 validates `length === 64`).
 - `attachments.items` — sorted by `rel_path` (line 108-110) so
   the manifest is byte-deterministic. In a kept-copy export, each
-  item's `id` comes from its file name, not a database row (§4.1).
+  item's `id` comes from its file name, not a database row (§4.1);
+  the web's as-is exports list its receipts folder the same way.
 
 ### §4.3 — Build pipeline
 

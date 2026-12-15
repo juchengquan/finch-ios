@@ -1,5 +1,6 @@
 import Foundation
 import FinchCore
+import WidgetKit
 
 /// Phase 7 — builds the `WidgetSnapshot` (defined in FinchCore) from the app's
 /// projected state and writes it to the shared App Group container, where the
@@ -53,5 +54,18 @@ public enum WidgetSnapshotWriter {
             since: QuickAddCatalogBuilder.sinceDate(daysBack: 90))
         PhoneWatchLink.shared.push(payload)
         #endif
+    }
+}
+
+extension FinchStore {
+    /// Mark the widget's snapshot out of date, or current again (#898, version-checks
+    /// design §2.3): while the ledger is refused nothing rewrites the snapshot, so the
+    /// widget keeps its last figures and shows them dimmed, with the note. WidgetKit
+    /// redraws only when the mark changed.
+    func markWidgetStale(_ stale: Bool) {
+        let mark = stale ? WidgetStaleMark(note: String(localized: "Out of date · open finch")) : nil
+        if AppGroup.setWidgetStaleMark(mark, at: widgetStaleURL) {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 }

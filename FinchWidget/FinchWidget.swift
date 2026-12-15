@@ -9,19 +9,61 @@ import FinchCore
 struct FinchEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
+    /// The app can't open the ledger, so `snapshot` is out of date (#898).
+    var stale: WidgetStaleMark?
+}
+
+/// How out-of-date figures look: dimmed, beside the app's note (#898).
+extension View {
+    func dimmed(_ stale: WidgetStaleMark?) -> some View { opacity(stale == nil ? 1 : 0.4) }
+}
+
+/// An inline lock-screen widget's single line. It can't be dimmed and has no room for
+/// the note, so while stale a clock symbol goes in front (owner, 2026-12-15), and
+/// VoiceOver reads the note for it.
+struct InlineLine: View {
+    let text: Text
+    let stale: WidgetStaleMark?
+    var body: some View {
+        if let stale {
+            Label {
+                text
+            } icon: {
+                Image(systemName: "clock.badge.exclamationmark")
+                    .accessibilityLabel(Text(verbatim: stale.note))
+            }
+        } else {
+            text
+        }
+    }
+}
+
+/// The app's note on out-of-date figures. Already in the app's language. It shrinks rather
+/// than truncates: the small widgets have about 100pt for it.
+struct StaleNote: View {
+    let mark: WidgetStaleMark
+    var body: some View {
+        Text(verbatim: mark.note).font(.caption2).foregroundStyle(.secondary)
+            .lineLimit(1).minimumScaleFactor(0.65)
+    }
 }
 
 struct FinchProvider: TimelineProvider {
     func placeholder(in context: Context) -> FinchEntry { FinchEntry(date: Date(), snapshot: nil) }
 
     func getSnapshot(in context: Context, completion: @escaping (FinchEntry) -> Void) {
-        completion(FinchEntry(date: Date(), snapshot: AppGroup.readWidgetSnapshot()))
+        completion(entry())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<FinchEntry>) -> Void) {
-        let entry = FinchEntry(date: Date(), snapshot: AppGroup.readWidgetSnapshot())
+        let entry = entry()
         // Refresh hourly; the app also rewrites the snapshot after every write.
         completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(3600))))
+    }
+
+    private func entry() -> FinchEntry {
+        let reading = AppGroup.readWidget()
+        return FinchEntry(date: Date(), snapshot: reading.snapshot, stale: reading.stale)
     }
 }
 
@@ -42,16 +84,25 @@ struct FinchWidgetView: View {
                 Text("\(pct)")
             }
             .gaugeStyle(.accessoryCircular)
+            .dimmed(entry.stale)
             .containerBackground(.clear, for: .widget)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Text("Net worth").font(.caption2).foregroundStyle(.secondary)
-                Text(nw).font(.headline).minimumScaleFactor(0.6).widgetAccentable().privacySensitive()
-                Text("Budget \(pct)% · Wk \(wk)").font(.caption2).foregroundStyle(.secondary).privacySensitive()
+                Group {
+                    Text("Net worth").font(.caption2).foregroundStyle(.secondary)
+                    Text(nw).font(.headline).minimumScaleFactor(0.6).widgetAccentable().privacySensitive()
+                }
+                .dimmed(entry.stale)
+                // Three lines fit: the note takes the place of the smaller figures.
+                if let stale = entry.stale {
+                    StaleNote(mark: stale)
+                } else {
+                    Text("Budget \(pct)% · Wk \(wk)").font(.caption2).foregroundStyle(.secondary).privacySensitive()
+                }
             }
             .containerBackground(.clear, for: .widget)
         case .accessoryInline:
-            Text("finch · \(nw)").privacySensitive()
+            InlineLine(text: Text("finch · \(nw)"), stale: entry.stale).privacySensitive()
                 .containerBackground(.clear, for: .widget)
         default:
             systemLayout
@@ -60,6 +111,14 @@ struct FinchWidgetView: View {
     }
 
     private var systemLayout: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            figures.dimmed(entry.stale)
+            if let stale = entry.stale { StaleNote(mark: stale) }
+        }
+        .padding()
+    }
+
+    private var figures: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Net worth").font(.caption2).foregroundStyle(.secondary)
             Text(nw).font(.title3).fontWeight(.semibold).minimumScaleFactor(0.6).privacySensitive()
@@ -78,7 +137,6 @@ struct FinchWidgetView: View {
                 }
             }
         }
-        .padding()
     }
 
     /// The phone's "Hide amounts" reaches the widget through the snapshot.
@@ -94,7 +152,9 @@ struct FinchWidgetView: View {
 struct FinchWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "FinchOverview", provider: FinchProvider()) { entry in
-            FinchWidgetView(entry: entry).widgetURL(URL(string: "finch://add"))
+            // While stale a tap opens finch itself: the ledger can't take a transaction.
+            FinchWidgetView(entry: entry)
+                .widgetURL(WidgetStaleMark.tapURL(URL(string: "finch://add"), stale: entry.stale))
         }
         .configurationDisplayName("finch overview")
         .description("Net worth, budget usage, and this week's spending.")
@@ -119,6 +179,7 @@ struct AccountEntry: TimelineEntry {
     let date: Date
     let item: AccountSnapshotItem?
     var masked = false
+    var stale: WidgetStaleMark?
 }
 
 struct AccountProvider: AppIntentTimelineProvider {
@@ -128,9 +189,9 @@ struct AccountProvider: AppIntentTimelineProvider {
         Timeline(entries: [entry(configuration)], policy: .after(Date().addingTimeInterval(3600)))
     }
     private func entry(_ c: SelectAccountIntent) -> AccountEntry {
-        let snap = AppGroup.readWidgetSnapshot()
+        let reading = AppGroup.readWidget(), snap = reading.snapshot
         let item = snap?.accounts?.first { $0.id == c.account?.id } ?? snap?.accounts?.first
-        return AccountEntry(date: Date(), item: item, masked: snap?.masked == true)
+        return AccountEntry(date: Date(), item: item, masked: snap?.masked == true, stale: reading.stale(for: item))
     }
 }
 
@@ -142,16 +203,25 @@ struct AccountWidgetView: View {
             let amount = entry.masked ? maskedAmount : Money.format(item.balance, currency: item.currency)
             switch family {
             case .accessoryInline:
-                Text("\(item.name) · \(amount)").privacySensitive().containerBackground(.clear, for: .widget)
+                InlineLine(text: Text("\(item.name) · \(amount)"), stale: entry.stale)
+                    .privacySensitive().containerBackground(.clear, for: .widget)
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.caption2).foregroundStyle(.secondary)
-                    Text(amount).font(.headline).minimumScaleFactor(0.6).widgetAccentable().privacySensitive()
+                    Group {
+                        Text(item.name).font(.caption2).foregroundStyle(.secondary)
+                        Text(amount).font(.headline).minimumScaleFactor(0.6).widgetAccentable().privacySensitive()
+                    }
+                    .dimmed(entry.stale)
+                    if let stale = entry.stale { StaleNote(mark: stale) }
                 }.containerBackground(.clear, for: .widget)
             default:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name).font(.caption).foregroundStyle(.secondary)
-                    Text(amount).font(.title3).fontWeight(.semibold).minimumScaleFactor(0.6).privacySensitive()
+                    Group {
+                        Text(item.name).font(.caption).foregroundStyle(.secondary)
+                        Text(amount).font(.title3).fontWeight(.semibold).minimumScaleFactor(0.6).privacySensitive()
+                    }
+                    .dimmed(entry.stale)
+                    if let stale = entry.stale { StaleNote(mark: stale) }
                 }.padding().containerBackground(.fill.tertiary, for: .widget)
             }
         } else {
@@ -165,8 +235,9 @@ struct AccountWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "FinchAccount", intent: SelectAccountIntent.self, provider: AccountProvider()) { entry in
             // Quick-add lands on this widget's account (falls back to a plain add
-            // while unconfigured/empty).
-            AccountWidgetView(entry: entry).widgetURL(addURL(accountId: entry.item?.id))
+            // while unconfigured/empty); while stale, finch itself.
+            AccountWidgetView(entry: entry)
+                .widgetURL(WidgetStaleMark.tapURL(addURL(accountId: entry.item?.id), stale: entry.stale))
         }
         .configurationDisplayName("finch account")
         .description("A chosen account's balance.")
@@ -177,6 +248,7 @@ struct AccountWidget: Widget {
 struct BudgetEntry: TimelineEntry {
     let date: Date
     let item: BudgetSnapshotItem?
+    var stale: WidgetStaleMark?
 }
 
 struct BudgetProvider: AppIntentTimelineProvider {
@@ -186,9 +258,9 @@ struct BudgetProvider: AppIntentTimelineProvider {
         Timeline(entries: [entry(configuration)], policy: .after(Date().addingTimeInterval(3600)))
     }
     private func entry(_ c: SelectBudgetIntent) -> BudgetEntry {
-        let snap = AppGroup.readWidgetSnapshot()
+        let reading = AppGroup.readWidget(), snap = reading.snapshot
         let item = snap?.budgets?.first { $0.id == c.budget?.id } ?? snap?.budgets?.first
-        return BudgetEntry(date: Date(), item: item)
+        return BudgetEntry(date: Date(), item: item, stale: reading.stale(for: item))
     }
 }
 
@@ -201,12 +273,17 @@ struct BudgetWidgetView: View {
             case .accessoryCircular:
                 Gauge(value: Double(item.usedPct), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)") }
                     .gaugeStyle(.accessoryCircular)
+                    .dimmed(entry.stale)
                     .containerBackground(.clear, for: .widget)
             default:
                 VStack(spacing: 6) {
-                    Text(item.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Gauge(value: Double(item.usedPct), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)%") }
-                        .gaugeStyle(.accessoryCircularCapacity)
+                    Group {
+                        Text(item.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Gauge(value: Double(item.usedPct), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)%") }
+                            .gaugeStyle(.accessoryCircularCapacity)
+                    }
+                    .dimmed(entry.stale)
+                    if let stale = entry.stale { StaleNote(mark: stale) }
                 }.padding().containerBackground(.fill.tertiary, for: .widget)
             }
         } else {
@@ -219,7 +296,8 @@ struct BudgetWidgetView: View {
 struct BudgetWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "FinchBudget", intent: SelectBudgetIntent.self, provider: BudgetProvider()) { entry in
-            BudgetWidgetView(entry: entry).widgetURL(URL(string: "finch://add"))
+            BudgetWidgetView(entry: entry)
+                .widgetURL(WidgetStaleMark.tapURL(URL(string: "finch://add"), stale: entry.stale))
         }
         .configurationDisplayName("finch budget")
         .description("A chosen budget's usage.")

@@ -1123,5 +1123,6 @@
   "finch can't tell which version this backup needs, so it hasn't imported it. Your ledger wasn't replaced, and nothing in it has been changed.": "finch 无法判断此备份需要哪个版本，因此没有导入。你的账本未被替换，其中的内容也没有任何改动。",
   "Saved by a newer finch, kept on %@": "由更新版本的 finch 保存，保留于 %@",
   "Update finch": "更新 finch",
-  "This import is no longer available. Import the file again to try it.": "此导入已不可用。请重新导入该文件再试。"
+  "This import is no longer available. Import the file again to try it.": "此导入已不可用。请重新导入该文件再试。",
+  "Out of date · open finch": "数据已过时 · 打开 finch 查看"
 }

@@ -27,7 +27,8 @@ final class VersionRefusalTests: XCTestCase {
         for suffix in ["", "-wal", "-shm", "-journal", ".bak"] {
             try? fm.removeItem(atPath: dir.appendingPathComponent("finch.sqlite3").path + suffix)
         }
-        for name in ["attachments", "attachments.bak"] {
+        // The widget mark a refused launch leaves (`FinchStore.widgetStaleURL` under XCTest).
+        for name in ["attachments", "attachments.bak", "widget_snapshot.stale.json"] {
             try? fm.removeItem(at: dir.appendingPathComponent(name))
         }
         for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
@@ -303,6 +304,103 @@ final class VersionRefusalTests: XCTestCase {
         XCTAssertNotNil(store.dbQueue, "the return to the foreground opened it")
         XCTAssertFalse(store.liveFileUnopened)
         XCTAssertNil(store.dataError)
+    }
+
+    // MARK: - The widget (#898)
+
+    /// A store whose widget mark goes to this test's own directory, not the App Group.
+    private func storeMarkingWidget() throws -> (store: FinchStore, mark: URL) {
+        let markDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("widget-mark-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: markDir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: markDir) }
+        let store = FinchStore()
+        store.widgetStaleURL = markDir.appendingPathComponent("widget_snapshot.stale.json")
+        return (store, store.widgetStaleURL)
+    }
+
+    /// Design §2.3: while the ledger is refused the widget keeps its last snapshot,
+    /// marked out of date; a restore that opens a ledger clears the mark.
+    func test_aRefusedLedgerMarksTheWidgetOutOfDate_andARestoreThatOpensClearsIt() async throws {
+        try RefusedLedgerSeed.plant(.needsNewerApp, at: live)
+        let (store, mark) = try storeMarkingWidget()
+        store.bootstrap()
+
+        XCTAssertNil(store.dbQueue)
+        XCTAssertEqual(AppGroup.readWidgetStaleMark(at: mark), WidgetStaleMark(note: "Out of date · open finch"))
+
+        try await store.loadPack(from: try sampleBackup())
+        XCTAssertNotNil(store.dbQueue, "the restored ledger is open")
+        XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark), "its figures are current again")
+    }
+
+    func test_everyRefusalMarksTheWidget() throws {
+        for kind: RefusedLedgerSeed.Kind in [.needsNewerApp, .unreadableVersion, .predatesDoubleEntry, .corruptMetadata] {
+            try RefusedLedgerSeed.plant(kind, at: live)
+            let (store, mark) = try storeMarkingWidget()
+            store.bootstrap()
+            XCTAssertNotNil(store.liveFileRefusal, "\(kind)")
+            XCTAssertNotNil(AppGroup.readWidgetStaleMark(at: mark), "\(kind)")
+        }
+    }
+
+    /// The mark outlives the launch that wrote it: the next launch that opens the
+    /// ledger (after an update, say) is what clears it.
+    func test_aLaunchThatOpensTheLedgerClearsAnEarlierLaunchsMark() throws {
+        let (store, mark) = try storeMarkingWidget()
+        AppGroup.setWidgetStaleMark(WidgetStaleMark(note: "Out of date · open finch"), at: mark)
+        store.bootstrap()
+        XCTAssertNotNil(store.dbQueue)
+        XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark))
+    }
+
+    /// The version check admits a file before the upgrade runs; an upgrade that then
+    /// fails opens nothing, so an earlier launch's mark stays (`liveFileRefusal`'s
+    /// note: the mark follows the open, not the refusal being cleared).
+    func test_aLaunchWhoseUpgradeFailsLeavesTheMark() throws {
+        // `MigrationFailedTests`' file: `accounts` is a view, so the upgrade throws.
+        let q = try DatabaseQueue(path: live.path)
+        try q.write {
+            try $0.execute(sql: "CREATE TABLE notes (body TEXT)")
+            try $0.execute(sql: "CREATE VIEW accounts AS SELECT 1 AS id")
+        }
+        try q.close()
+        let (store, mark) = try storeMarkingWidget()
+        AppGroup.setWidgetStaleMark(WidgetStaleMark(note: "Out of date · open finch"), at: mark)
+        store.bootstrap()
+        XCTAssertNil(store.dbQueue, "the upgrade failed")
+        XCTAssertNil(store.liveFileRefusal, "it was admitted")
+        XCTAssertNotNil(AppGroup.readWidgetStaleMark(at: mark))
+    }
+
+    /// Busy is not a refusal (§2.1.1): the launch neither marks the widget nor
+    /// clears a mark, and the retry that opens the ledger clears it.
+    func test_aBusyLaunchLeavesTheMark_andTheRetryThatOpensClearsIt() throws {
+        let (busy, release) = try storeAfterABusyLaunch()
+        XCTAssertNil(AppGroup.readWidgetStaleMark(at: busy.widgetStaleURL), "a busy launch doesn't mark it")
+
+        let (store, mark) = try storeMarkingWidget()
+        AppGroup.setWidgetStaleMark(WidgetStaleMark(note: "Out of date · open finch"), at: mark)
+        store.liveProbeBusyTimeout = 0.05
+        store.bootstrap()
+        XCTAssertNil(store.dbQueue)
+        XCTAssertNotNil(AppGroup.readWidgetStaleMark(at: mark), "nor clears one")
+
+        release()
+        XCTAssertTrue(store.reopenAfterBusyLaunch())
+        XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark))
+    }
+
+    /// A refused IMPORT leaves the open ledger as it was, so its widget is current.
+    func test_aRefusedImportDoesNotMarkTheWidget() async throws {
+        let (store, mark) = try storeMarkingWidget()
+        store.bootstrap()
+        XCTAssertNotNil(store.dbQueue)
+        do {
+            try await store.loadPack(from: try refusedPack(.needsNewerApp))
+            XCTFail("expected the import to be refused")
+        } catch is ImportRefused {}
+        XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark))
     }
 
     // MARK: - Import

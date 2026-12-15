@@ -65,6 +65,46 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// Left beside the widget snapshot while the app can't open the ledger because the
+/// version check refused it (version-checks design §2.3): the snapshot stays, and the
+/// widget shows its figures dimmed, with `note`. Removed once the ledger opens.
+///
+/// It holds no ledger data, only the note, already in the app's language: the widget
+/// bundles no string catalog, so it can't translate the note itself.
+public struct WidgetStaleMark: Codable, Equatable, Sendable {
+    public var note: String
+    public init(note: String) { self.note = note }
+
+    /// What the widget says when a mark can't be decoded. The app's English note.
+    public static let fallbackNote = "Out of date · open finch"
+
+    /// Where a tap on a widget goes: `url` while its figures are current; nil, which
+    /// opens finch itself, while they are marked out of date (owner, 2026-12-15).
+    public static func tapURL(_ url: URL?, stale: WidgetStaleMark?) -> URL? {
+        stale == nil ? url : nil
+    }
+}
+
+/// What a widget reads from the App Group: the app's last figures and, when the app
+/// marked them out of date, the mark. A mark only applies to figures a widget shows.
+public struct WidgetReading: Equatable, Sendable {
+    public let snapshot: WidgetSnapshot?
+    /// The mark, or nil. Always nil with no snapshot: there are no figures to show as
+    /// old, so the widget looks as it does before the app first writes one.
+    public let stale: WidgetStaleMark?
+
+    public init(snapshot: WidgetSnapshot?, mark: WidgetStaleMark?) {
+        self.snapshot = snapshot
+        self.stale = snapshot == nil ? nil : mark
+    }
+
+    /// The mark for a widget showing `item` from the snapshot (an account, a budget):
+    /// nil when it has none to show and says "Pick an account" instead.
+    public func stale<Item>(for item: Item?) -> WidgetStaleMark? {
+        item == nil ? nil : stale
+    }
+}
+
 /// The shared App Group container (Phase 6.5 setup) — the cross-process scratch
 /// space the Share Extension, Widget, and Watch use. Falls back to Application
 /// Support when the App Group isn't available (e.g. an unsigned simulator build
@@ -83,9 +123,42 @@ public enum AppGroup {
     }
 
     /// Decode the current widget snapshot (nil when none written yet).
-    public static func readWidgetSnapshot() -> WidgetSnapshot? {
-        guard let data = try? Data(contentsOf: widgetSnapshotURL) else { return nil }
+    public static func readWidgetSnapshot(at url: URL = widgetSnapshotURL) -> WidgetSnapshot? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    }
+
+    /// The snapshot and its out-of-date mark, as a widget shows them (`WidgetReading`).
+    public static func readWidget(snapshotAt snapshotURL: URL = widgetSnapshotURL,
+                                  staleAt staleURL: URL = widgetStaleURL) -> WidgetReading {
+        WidgetReading(snapshot: readWidgetSnapshot(at: snapshotURL), mark: readWidgetStaleMark(at: staleURL))
+    }
+
+    /// Where the app marks the widget snapshot out of date (`WidgetStaleMark`).
+    public static var widgetStaleURL: URL {
+        containerURL.appendingPathComponent("widget_snapshot.stale.json")
+    }
+
+    /// The mark at `url`, or nil when the snapshot's figures are current. A mark that
+    /// exists but can't be decoded still marks them out of date.
+    public static func readWidgetStaleMark(at url: URL = widgetStaleURL) -> WidgetStaleMark? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONDecoder().decode(WidgetStaleMark.self, from: data))
+            ?? WidgetStaleMark(note: WidgetStaleMark.fallbackNote)
+    }
+
+    /// Write `mark` at `url`, or remove it for nil. Returns whether the file changed,
+    /// so the caller asks WidgetKit for a redraw only when there is something new.
+    @discardableResult
+    public static func setWidgetStaleMark(_ mark: WidgetStaleMark?, at url: URL = widgetStaleURL) -> Bool {
+        let fm = FileManager.default
+        guard let mark else {
+            guard fm.fileExists(atPath: url.path) else { return false }
+            return (try? fm.removeItem(at: url)) != nil
+        }
+        guard let data = try? JSONEncoder().encode(mark) else { return false }
+        if fm.contents(atPath: url.path) == data { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
     }
 
     // Phase 6.5 — Share Extension handoff: the extension stages files +

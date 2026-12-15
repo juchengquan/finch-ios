@@ -6975,6 +6975,16 @@
         }
       }
     },
+    "Out of date · open finch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据已过时 · 打开 finch 查看"
+          }
+        }
+      }
+    },
     "Outdoors": {
       "localizations": {
         "zh-Hans": {

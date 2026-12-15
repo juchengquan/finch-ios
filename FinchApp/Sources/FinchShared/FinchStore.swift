@@ -77,7 +77,13 @@ public final class FinchStore: ObservableObject {
     /// migrated or shown; it can be exported as it is (Backups › Export a copy) or
     /// replaced, a copy of it kept first. Set by `bootstrap`, cleared once a
     /// swapped-in database opens.
-    @Published public internal(set) var liveFileRefusal: VersionProbe.Refusal?
+    ///
+    /// While it is set the widget keeps its last snapshot, marked out of date (§2.3).
+    /// The mark is cleared when a ledger opens (`dbQueue`), not when this is: `bootstrap`
+    /// clears this before it knows the ledger will open.
+    @Published public internal(set) var liveFileRefusal: VersionProbe.Refusal? {
+        didSet { if liveFileRefusal != nil { markWidgetStale(true) } }
+    }
     /// The last launch found the file locked by another process (the widget, the
     /// share extension, an App Intent): not a refusal. `reopenAfterBusyLaunch` tries
     /// again on the next return to the foreground (design §2.1.1).
@@ -89,7 +95,12 @@ public final class FinchStore: ObservableObject {
     var dbQueue: DatabaseQueue? {
         // A different database (an import, a restore) can hold different entries
         // under the same rates and ledgers, which the review's key would not see.
-        didSet { fallbackReviewCache = nil }
+        didSet {
+            fallbackReviewCache = nil
+            // A ledger is open, at launch, on a busy retry or after a restore or
+            // import, so the widget's figures are no longer out of date (#898).
+            if dbQueue != nil { markWidgetStale(false) }
+        }
     }
     var categories: [CategoryRow] = [] {
         // Kept in step here rather than at the assignment site: `categories` is written
@@ -155,6 +166,13 @@ public final class FinchStore: ObservableObject {
     /// Application Support would let every test run clobber the app's real
     /// data on a development simulator.
     public var liveDBURL: URL { Self.dataDirectory.appendingPathComponent("finch.sqlite3") }
+
+    /// Where the widget's out-of-date mark goes (`markWidgetStale`): beside the widget
+    /// snapshot in the App Group, or under XCTest the data directory, so a test run
+    /// never marks a development simulator's widget.
+    var widgetStaleURL: URL = FinchStore.isRunningTests
+        ? FinchStore.dataDirectory.appendingPathComponent("widget_snapshot.stale.json")
+        : AppGroup.widgetStaleURL
 
     /// Where the app keeps its files: the database, attachments, backups and the sync
     /// outbox. Application Support, or under XCTest a temp directory, for the reason

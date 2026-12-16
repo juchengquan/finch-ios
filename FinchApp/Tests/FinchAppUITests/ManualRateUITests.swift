@@ -85,6 +85,11 @@ final class ManualRateUITests: XCTestCase {
         listSearch.typeText("KRW")
         let krwRow = app.cells.containing(NSPredicate(format: "label BEGINSWITH 'KRW'")).firstMatch
         XCTAssertTrue(krwRow.waitForExistence(timeout: 10), "KRW is not in the Currencies list")
+        // The row shows the rate just saved, beside its switch. A reused cell used to
+        // keep only one of the two (#917): with the switch alone, this tap landed on
+        // it and turned KRW off instead of opening the history.
+        XCTAssertTrue(krwRow.staticTexts["1 USD = 1,369.86 KRW"].exists, "the KRW row does not show the saved rate")
+        XCTAssertTrue(krwRow.switches.firstMatch.exists, "the KRW row has no switch")
         krwRow.tap()
         // `SourceBadge` speaks as "source manual".
         let manual = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'manual'")).firstMatch

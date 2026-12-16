@@ -47,7 +47,7 @@ enum ToggleAccessory {
                         isOn: Bool,
                         accessibilityLabel: String? = nil,
                         onChange: @escaping (Bool) -> Void) {
-        if let existing = cell.viewWithTag(tag) as? UISwitch {
+        if let existing = installed(on: cell) {
             configure(existing, isOn: isOn, accessibilityLabel: accessibilityLabel, onChange: onChange)
             return   // leave the accessory — and the view — untouched
         }
@@ -78,7 +78,21 @@ enum ToggleAccessory {
     /// `cell.accessories` — clearing them removes the switch from the hierarchy and
     /// reintroduces both faults above.
     static func isInstalled(on cell: UICollectionViewListCell) -> Bool {
-        cell.viewWithTag(tag) is UISwitch
+        installed(on: cell) != nil
+    }
+
+    /// The switch among the cell's CURRENT accessories.
+    ///
+    /// Not `viewWithTag`: a switch just cleared from `cell.accessories` stays in the
+    /// cell's view tree until the next layout pass, so the tag still finds it. A row
+    /// reusing the cell then "found" its switch, installed none, and showed no
+    /// switch at all; on Currencies the stale label did the same to the rate, and
+    /// the row's only accessory was a switch a tap could land on (#917).
+    private static func installed(on cell: UICollectionViewListCell) -> UISwitch? {
+        cell.accessories.lazy.compactMap { accessory -> UISwitch? in
+            guard case .customView(let view) = accessory.accessoryType, view.tag == tag else { return nil }
+            return view as? UISwitch
+        }.first
     }
 }
 #endif

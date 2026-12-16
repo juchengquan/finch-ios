@@ -8,12 +8,12 @@ extension Schema {
     /// The last version before the contract (§1.3): every existing file carries it or less.
     public static let frozenVersion = "2026-10-19T00:00:00Z"
     /// The first contract step, the baseline upgrade; nil until it exists.
-    public static let baselineVersion: String? = nil
+    public static let baselineVersion: String? = "2026-12-16T00:00:00Z"
     /// SCHEMA_VERSION: the newest step's version (FROZEN_VERSION before any step). What this
     /// build stamps, and the newest floor it reads.
-    public static let version = "2026-10-19T00:00:00Z"
+    public static let version = "2026-12-16T00:00:00Z"
     /// What a fresh file's floor is: the highest min_reader_version any step declares.
-    public static let minReaderVersion = "2026-10-19T00:00:00Z"
+    public static let minReaderVersion = "2026-12-16T00:00:00Z"
 
     /// contract/schema.sql, byte for byte: the DDL of a brand-new file.
     public static let ddl = #"""
@@ -376,7 +376,20 @@ CREATE TABLE IF NOT EXISTS db_metadata (
   exported_at     TEXT,
   exported_from   TEXT,
   row_counts      TEXT,
-  checksum        TEXT
+  checksum        TEXT,
+  -- The contract's versions (plans/2026-12-15-contract-and-versions-design.md
+  -- §1). contract_version is the last contract step applied, and decides what
+  -- runs; schema_version above is only a mirror of it for older builds.
+  -- min_reader_version is the oldest finch that can read this file correctly.
+  -- Only a completed step or a new file writes them, and only ever upwards.
+  contract_version   TEXT,
+  min_reader_version TEXT,
+  -- The last full audit: {"at", "contract_version", "keys": [sorted problem
+  -- keys]}, canonical JSON. Lets finch tell a problem an older build brought
+  -- in from one already on record (§2.6.2).
+  last_audit         TEXT,
+  -- 1 while finch is still recovering after an older build opened the file (§2.6.2).
+  lowered_pending    INTEGER NOT NULL DEFAULT 0
 );
 
 -- ===== Double-entry core (DOUBLE_ENTRY_PLAN; PR A #114, canonicalized in PR B) =====
@@ -692,7 +705,7 @@ BEGIN
 END;
 
 """#
-    public static let ddlSHA256 = "41b7bca0ac61e8cd962361427b1c997dc3cbbcf10a14ed44b9c857cca09fd110"
+    public static let ddlSHA256 = "d7e2169e605ba60e27c3e665646a6efcad4d36f5167871ad3e954f7c99778694"
 }
 
 /// contract/baseline.sql, byte for byte: frozen at the first contract step, and what the
@@ -1379,7 +1392,13 @@ END;
 
 extension ContractSteps {
     /// Every contract step, in version order (contract/steps/).
-    public static let all: [ContractStep] = []
+    public static let all: [ContractStep] = [
+        ContractStep(version: "2026-12-16T00:00:00Z", minReaderVersion: "2026-12-16T00:00:00Z",
+                     foreignKeysOff: true, legacyAlterTable: true,
+                     summary: "The baseline upgrade (B): brings any ledger from before the contract to exactly the baseline shape, with the four db_metadata columns, and checks the shape and every count before it commits.",
+                     changesCounts: ["entries_fts"],
+                     body: .paired),
+    ]
 }
 
 /// CONTRACT_SHAPE_SHA256: for each step version (and FROZEN_VERSION, the baseline), the
@@ -1387,6 +1406,7 @@ extension ContractSteps {
 public enum ContractShapes {
     public static let sha256: [String: String] = [
         "2026-10-19T00:00:00Z": "b0af0eb25d97d62a3f22bfe820785b35e35b9ff093b52fb7ae2753f96641f770",
+        "2026-12-16T00:00:00Z": "3ac6739eac32475412e7e1f461e689ce4051e817325cd030a535a3e5342fe644",
     ]
 }
 

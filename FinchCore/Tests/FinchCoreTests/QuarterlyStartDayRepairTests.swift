@@ -124,6 +124,7 @@ final class QuarterlyStartDayRepairTests: XCTestCase {
         try q.write { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2026-10-19-quarterly-start-day'")
         }
+        try q.makePreContract()   // the frozen list runs only on a file from before the contract
         try Migrations.runAll(on: q)
         XCTAssertEqual(try row(q).start, "2026-06-01")
     }

@@ -176,8 +176,14 @@ Behavioral mirror of the web DB layer, verified against fixtures the web exports
   two-phase `sealed` write, balance/currency triggers, FTS5), `BaselineSchema`,
   `Schema.version`/`frozenVersion`, `ContractSteps.all` and the shape hashes. `Schema.swift`
   only applies it. `Contract*.swift` hold the contract runner, shape check, dump and era
-  harness (`swift run contract-eras [--check]`); see `contract/README.md`.
-  `Migrations.swift` (fresh-DB init via `Migrations.runAll`), `Pack.swift` (`.finch` ZIP;
+  harness (`swift run contract-eras [--check]`); see `contract/README.md`. The Swift halves
+  of paired steps live in `Storage/ContractSteps/` (the baseline upgrade B is
+  `Step20261216T000000Z.swift`), registered in `ContractPairedSteps.registry`.
+  `Migrations.runAll` is the open path: a new file gets `Schema.ddl` and the S2 stamp; the
+  frozen GRDB list (`runFrozen`) runs **only while `contract_version` is NULL**; then the
+  contract runner; then every frozen id is recorded in `grdb_migrations` (Option B, so an
+  older iOS build runs nothing). `swift run contract-eras --upgrade-copy <backup>` runs it on
+  a copy and prints the counts, checks and timing. `Pack.swift` (`.finch` ZIP;
   snake_case manifest via explicit `CodingKeys`, **never** `.convertFromSnakeCase`),
   `Audit.swift` (10-code ledger sweep, verbatim; `jsNum()` matches JS `Number.toString`
   so `detail` strings compare byte-for-byte), `DownSync.swift` (CloudKit fresh-device

@@ -13,13 +13,15 @@ final class ReviewBacklogMigrationTests: XCTestCase {
     private static let identifier = "2026-11-02-review-backlog"
 
     /// A database an iOS build made before the update: the migrator's bookkeeping
-    /// is there, minus this migration, and every entry is unreviewed.
+    /// is there, minus this migration, every entry is unreviewed, and (like every file
+    /// from then) it has no contract_version.
     private func preUpdateInstall(_ q: DatabaseQueue) throws {
         try Migrations.runAll(on: q)
         try q.write { db in
             try Self.seed(db)
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = ?", arguments: [Self.identifier])
         }
+        try q.makePreContract()
     }
 
     private static func seed(_ db: Database) throws {

@@ -15,8 +15,7 @@ import SQLite3
 /// The web's `lib/db/core/version-probe.ts` is the same check; the fixtures in
 /// `FinchCoreTests/VersionProbe` hold both engines to the same answers.
 ///
-/// Library only: nothing calls it yet. Wiring it into `bootstrap` and `stage` is
-/// a later step.
+/// FinchStore runs it first in `bootstrap` and `stage` (design §2.2).
 public enum VersionProbe {
     /// `live`: the app's own ledger file. `import`: a file about to replace it.
     public enum Purpose: Sendable { case live, `import` }

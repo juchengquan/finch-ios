@@ -36,10 +36,11 @@ let package = Package(
             resources: [.copy("Eras"), .copy("VersionProbe")]
         ),
         // `swift run contract-eras [--check]`: writes the committed iOS post-frozen era
-        // databases under contract/fixtures/eras/ (macOS only; see its main.swift).
+        // databases under contract/fixtures/eras/ (macOS only; see its main.swift);
+        // `--upgrade-copy <file>` runs the open path on a copy of a backup and reports.
         .executableTarget(
             name: "contract-eras",
-            dependencies: ["FinchCore"],
+            dependencies: ["FinchCore", .product(name: "GRDB", package: "GRDB.swift")],
             path: "FinchCore/Tools/ContractEras"
         ),
         // The macOS parity target (DESIGN §8.5). Consumes Task 0's generated

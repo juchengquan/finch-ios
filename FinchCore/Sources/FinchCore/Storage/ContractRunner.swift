@@ -39,19 +39,22 @@ public enum ContractSteps {}
 /// A paired step's Swift half (§5.3): everything clock- or chance-dependent comes in.
 public typealias ContractPairedStep = (_ db: Database, _ now: String, _ instanceId: String) throws -> Void
 
-/// The Swift halves of the paired contract steps, by version. Empty until the first paired
-/// step (the baseline upgrade, `B`); its TypeScript half registers in
-/// `frontend/lib/db/contract-steps/index.ts`.
+/// The Swift halves of the paired contract steps, by version; each TypeScript half registers
+/// in `frontend/lib/db/contract-steps/index.ts`.
 public enum ContractPairedSteps {
-    public static let registry: [String: ContractPairedStep] = [:]
+    public static let registry: [String: ContractPairedStep] = [
+        Step20261216T000000Z.version: Step20261216T000000Z.run,
+    ]
 }
 
 /// A contract step that failed. The ledger stays at its last completed step.
-public struct ContractStepError: Error, Equatable, CustomStringConvertible {
+public struct ContractStepError: LocalizedError, Equatable, CustomStringConvertible {
     public let version: String
     public let sqliteCode: Int32?
     public let detail: String
     public var description: String { "Contract step \(version) failed: \(detail)" }
+    /// What the "couldn't upgrade" message shows: the step's version and what failed (§5.4).
+    public var errorDescription: String? { description }
 }
 
 /// The contract runner (§5.4), the same algorithm as the web's `contract-runner.ts`.

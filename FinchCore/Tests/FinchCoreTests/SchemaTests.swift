@@ -11,7 +11,11 @@ final class SchemaTests: XCTestCase {
         // 2026-08-12: accounts gain icon / notes / statement_day / due_day / credit_limit.
         // 2026-08-12T01: entries gain pending_kind (upcoming vs due).
         // 2026-10-19: data only — quarterly/yearly items move onto the day they ran.
-        XCTAssertEqual(Schema.version, "2026-10-19T00:00:00Z")
+        // That is FROZEN_VERSION, the last before the contract; from then on the version is
+        // the newest contract step's (contract/steps/), the first being the baseline upgrade.
+        XCTAssertEqual(Schema.frozenVersion, "2026-10-19T00:00:00Z")
+        XCTAssertEqual(Schema.baselineVersion, "2026-12-16T00:00:00Z")
+        XCTAssertEqual(Schema.version, ContractSteps.all.last?.version)
         XCTAssertEqual(Schema.appName, "finch")
     }
 }

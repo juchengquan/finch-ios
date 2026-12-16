@@ -1,4 +1,12 @@
 // swift run contract-eras [--check]  (from ios/; macOS only)
+// swift run contract-eras --upgrade-copy <ledger or pack> [...]
+//
+// --upgrade-copy runs FinchCore's open path on a COPY of each file (a .sqlite3
+// ledger or a .finch pack; the original is only read) and prints the §6.6 counts
+// as it is, after the frozen list and after the contract steps, the checks, and
+// how long the steps took: the iOS engine's half of the real-backup run (design
+// §6.7 item 2), and its timing on this Mac. The web's is
+// `cd frontend && bun scripts/upgrade-copy.ts`.
 //
 // Writes, for every era in contract/fixtures/eras/, its iOS post-frozen state
 // `<era>.ios-post-frozen.sqlite3`: the era run through FinchCore's frozen GRDB list
@@ -12,6 +20,7 @@
 // to refresh the manifest.
 import Foundation
 import FinchCore
+import GRDB
 
 let repo = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()
@@ -51,6 +60,84 @@ func run() throws -> Int32 {
         return 1
     }
     return 0
+}
+
+/// The §6.6 counts in a column per stage, marking a row that changed.
+func countTable(_ stages: [(String, [String: Int])]) -> String {
+    let w = ContractShape.countKeys.map(\.count).max() ?? 0
+    var lines = ["".padding(toLength: w, withPad: " ", startingAt: 0) + "  "
+        + stages.map { String(repeating: " ", count: max(0, 14 - $0.0.count)) + $0.0 }.joined()]
+    for key in ContractShape.countKeys {
+        let vals = stages.map { $0.1[key] ?? 0 }
+        lines.append(key.padding(toLength: w, withPad: " ", startingAt: 0) + "  "
+            + vals.map { String(repeating: " ", count: max(0, 14 - String($0).count)) + String($0) }.joined()
+            + (Set(vals).count == 1 ? "" : "   <- changed"))
+    }
+    return lines.joined(separator: "\n")
+}
+
+func upgradeCopy(_ path: String) -> Bool {
+    print("\n== \(path)")
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("finch-upgrade-copy-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: dir) }
+    do {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        let file: URL
+        if bytes.starts(with: [0x50, 0x4B]) {
+            file = try Pack.extract(try Pack.parse(bytes), to: dir.appendingPathComponent("pack")).dbPath
+        } else {
+            file = dir.appendingPathComponent("finch.sqlite3")
+            try bytes.write(to: file)
+        }
+        let found = try VersionProbe.probe(at: file, purpose: .import)
+        let admission = VersionProbe.admit(found)
+        print("probe: \(found)  admit: \(admission)")
+        guard admission == .admit else { return false }
+        let q = try DatabaseQueue(path: file.path)
+        defer { try? q.close() }
+        let asIs = try q.read { try ContractShape.counts($0) }
+        if try q.read({ try ContractRunner.contractVersion($0) }).isEmpty { try Migrations.runFrozen(on: q) }
+        let frozen = try q.read { try ContractShape.counts($0) }
+        let t0 = Date()
+        let applied = try ContractRunner.run(on: q, now: Migrations.nowISO(), instanceId: "upgrade-copy")
+        let ms = Date().timeIntervalSince(t0) * 1000
+        let after = try q.read { try ContractShape.counts($0) }
+        print(countTable([("as it is", asIs), ("frozen list", frozen), ("contract", after)]))
+        print("contract steps applied: \(applied.isEmpty ? "none" : applied.joined(separator: ", ")) in \(Int(ms)) ms")
+        var ok = true
+        let changed = ContractShape.countKeys.filter { $0 != "entries_fts" && after[$0] != frozen[$0] }
+        if !changed.isEmpty { print("FAIL: the contract steps changed \(changed.joined(separator: ", "))"); ok = false }
+        let (integrity, fk, shape) = try q.read { db in
+            (try String.fetchOne(db, sql: "PRAGMA integrity_check") ?? "",
+             try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").count,
+             ContractShape.check(try ContractShape.fingerprint(db), against: try ContractShape.shapeAt(Schema.version)))
+        }
+        let problems = try Audit.run(on: q)
+        print("integrity_check: \(integrity)")
+        print("foreign_key_check: \(fk) row(s)")
+        print("shape vs shapeAt(\(Schema.version)): \(shape.differences.isEmpty ? "same" : shape.differences.joined(separator: "; "))"
+              + (shape.extras.isEmpty ? "" : "  (allowed extras: \(shape.extras.joined(separator: ", ")))"))
+        print("audit: \(problems.count) problem(s)")
+        if integrity != "ok" || !shape.differences.isEmpty { ok = false }
+        print(ok ? "OK" : "FAILED")
+        return ok
+    } catch {
+        print("FAILED: \(error)")
+        return false
+    }
+}
+
+if let at = CommandLine.arguments.firstIndex(of: "--upgrade-copy") {
+    let files = Array(CommandLine.arguments[(at + 1)...])
+    guard !files.isEmpty else {
+        FileHandle.standardError.write(Data("usage: swift run contract-eras --upgrade-copy <ledger or pack> [...]\n".utf8))
+        exit(2)
+    }
+    var allOk = true
+    for f in files { allOk = upgradeCopy(f) && allOk }
+    exit(allOk ? 0 : 1)
 }
 
 do {

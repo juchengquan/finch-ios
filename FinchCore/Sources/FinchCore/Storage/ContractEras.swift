@@ -60,13 +60,13 @@ public enum ContractEras {
     }
 
     /// An era's raw post-frozen state R on iOS: FinchCore's frozen GRDB list, as `runAll`
-    /// runs it on open (§5.1.1).
+    /// runs it on a file from before the contract, and nothing after it (§5.1.1).
     public static func makeIOSPostFrozen(era: URL, out: URL) throws {
         try withTempDir { dir in
             let file = dir.appendingPathComponent("era.sqlite3")
             try FileManager.default.copyItem(at: era, to: file)
             let q = try DatabaseQueue(path: file.path)
-            try Migrations.runAll(on: q)
+            try Migrations.runFrozen(on: q)
             try writeSelfContained(q, to: out)
             try q.close()
         }

@@ -78,9 +78,13 @@ final class VersionProbeTests: XCTestCase {
         }
     }
 
-    func test_fixturesAreReadByABuildAtFrozenVersion() throws {
-        XCTAssertEqual(try Self.expected()["readerVersion"] as? String, Schema.version)
-        XCTAssertEqual(Schema.frozenVersion, Schema.version)
+    /// expected.json's answers hold for any reader from `readersFrom` up to, not including,
+    /// `readersBelow` (the too-new fixtures are stamped at a version no build reads).
+    func test_theFixturesAnswersHoldForThisBuild() throws {
+        let from = try XCTUnwrap(try Self.expected()["readersFrom"] as? String)
+        let below = try XCTUnwrap(try Self.expected()["readersBelow"] as? String)
+        XCTAssertEqual(from, Schema.frozenVersion)
+        XCTAssertTrue(Schema.version >= from && Schema.version < below)
     }
 
     func test_eachFixtureDatabase_theSameProbeAndAdmissionAsTheWeb() throws {
@@ -277,16 +281,19 @@ final class VersionProbeTests: XCTestCase {
 
     func test_admit_aFloorAtOrBelowTheReaderVersion_refusesOneAbove() {
         XCTAssertEqual(VersionProbe.admit(file(Schema.frozenVersion)), .admit)
-        XCTAssertEqual(VersionProbe.admit(file("2026-10-19T00:00:01Z")),
+        XCTAssertEqual(VersionProbe.admit(file(Schema.version)), .admit)
+        XCTAssertEqual(VersionProbe.admit(file("2026-10-19T00:00:01Z"), readerVersion: Schema.frozenVersion),
                        .refuse(.needsNewerApp(floor: "2026-10-19T00:00:01Z")))
         XCTAssertEqual(VersionProbe.admit(file("2026-10-19T00:00:01Z"), readerVersion: "2026-10-19T00:00:01Z"), .admit)
+        XCTAssertEqual(VersionProbe.admit(file("2999-01-01T00:00:00Z")),
+                       .refuse(.needsNewerApp(floor: "2999-01-01T00:00:00Z")))
     }
 
     func test_admit_theStricterOfTheDatabaseAndTheManifestWins() {
-        XCTAssertEqual(VersionProbe.admit(file(Schema.frozenVersion), manifestMinReaderVersion: "2027-01-10T00:00:00Z"),
-                       .refuse(.needsNewerApp(floor: "2027-01-10T00:00:00Z")))
-        XCTAssertEqual(VersionProbe.admit(file("2027-01-10T00:00:00Z"), manifestMinReaderVersion: Schema.frozenVersion),
-                       .refuse(.needsNewerApp(floor: "2027-01-10T00:00:00Z")))
+        XCTAssertEqual(VersionProbe.admit(file(Schema.frozenVersion), manifestMinReaderVersion: "2999-01-01T00:00:00Z"),
+                       .refuse(.needsNewerApp(floor: "2999-01-01T00:00:00Z")))
+        XCTAssertEqual(VersionProbe.admit(file("2999-01-01T00:00:00Z"), manifestMinReaderVersion: Schema.frozenVersion),
+                       .refuse(.needsNewerApp(floor: "2999-01-01T00:00:00Z")))
     }
 
     func test_admit_aManifestFieldAbsentUnknownOrNotAVersion_makesNoClaim() {

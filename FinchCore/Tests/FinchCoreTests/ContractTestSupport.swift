@@ -1,4 +1,6 @@
 import Foundation
+import GRDB
+@testable import FinchCore
 
 /// The repo's `contract/` folder, read through `#filePath` (design §8.1): SwiftPM can't take
 /// resources from outside the package root.
@@ -16,5 +18,17 @@ enum ContractFixtures {
 
     static func text(_ relative: String) throws -> String {
         try String(contentsOf: contract.appendingPathComponent(relative), encoding: .utf8)
+    }
+}
+
+extension DatabaseQueue {
+    /// Make a ledger `runAll` created stand in for one from before the contract: no
+    /// `contract_version` or floor, `schema_version` at FROZEN_VERSION. `runAll` then runs
+    /// the frozen GRDB list on it (whatever `grdb_migrations` lacks), and the contract steps.
+    func makePreContract() throws {
+        try write {
+            try $0.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",
+                           arguments: [Schema.frozenVersion])
+        }
     }
 }

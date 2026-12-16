@@ -39,9 +39,12 @@ final class QuarterlyStartDayCaptionTests: XCTestCase {
         }
         XCTAssertEqual(try caption(q).text, "Quarterly · overdue \(AppDate.shortDay("2026-09-15", today: today))")
 
-        // A database from before the repair shipped: its bookkeeping lacks the row.
+        // A database from before the repair shipped: its bookkeeping lacks the row, and,
+        // like every file from then, it has no contract_version.
         try q.write { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2026-10-19-quarterly-start-day'")
+            try db.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",
+                           arguments: [Schema.frozenVersion])
         }
         try Migrations.runAll(on: q)
 

@@ -26,9 +26,8 @@ enum RefusedLedgerSeed {
     }
 
     /// Write a refused ledger of `kind` at `url`, replacing what is there. The newer
-    /// ledger is this build's own schema with the two version columns a newer build
-    /// adds (design §1.1), stamped above `Schema.version`, so it is a real ledger in
-    /// every other respect.
+    /// ledger is this build's own new ledger stamped above `Schema.version` (design §1.1),
+    /// so it is a real ledger in every other respect.
     static func plant(_ kind: Kind, at url: URL) throws {
         let fm = FileManager.default
         for sfx in ["", "-wal", "-shm", "-journal"] { try? fm.removeItem(atPath: url.path + sfx) }
@@ -38,8 +37,6 @@ enum RefusedLedgerSeed {
         case .needsNewerApp:
             try Migrations.runAll(on: q)
             try q.write { db in
-                try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-                try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
                 try db.execute(sql: """
                     UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?
                      WHERE id = 1

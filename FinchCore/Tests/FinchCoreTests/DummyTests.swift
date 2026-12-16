@@ -4,6 +4,6 @@ import XCTest
 final class DummyTests: XCTestCase {
     func test_versionIsSet() {
         XCTAssertFalse(FinchCore.version.isEmpty)
-        XCTAssertEqual(FinchCore.packFormatVersion, "1")
+        XCTAssertEqual(FinchCore.packFormatVersion, "2")
     }
 }

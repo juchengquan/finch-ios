@@ -15,7 +15,9 @@ final class ExportButtonTests: XCTestCase {
 
         let exportedData = try await store.buildPack()
         let parsed = try Pack.parse(exportedData)
-        XCTAssertEqual(parsed.manifest.packFormatVersion, "1")
+        // Every ledger this build opens is at least at the baseline upgrade: format "2",
+        // which a finch from before the version checks refuses (contract design §1.6).
+        XCTAssertEqual(parsed.manifest.packFormatVersion, "2")
         XCTAssertEqual(parsed.manifest.exportedFrom?.device, "ios")
     }
 
@@ -58,8 +60,6 @@ final class ExportButtonTests: XCTestCase {
         let q = try DatabaseQueue(path: clone.path)
         try Migrations.runAll(on: q)
         try q.write { db in
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
             try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
                            arguments: [newer, newer, Schema.frozenVersion])
         }

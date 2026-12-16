@@ -61,6 +61,7 @@ final class MigrationsTests: XCTestCase {
             // Forget the migration record so the migrator replays it.
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2026-07-23-counterparties-global'")
         }
+        try dbQueue.makePreContract()   // the frozen list runs only on a file from before the contract
         try Migrations.runAll(on: dbQueue)
         try dbQueue.read { db in
             let cols = try Row.fetchAll(db, sql: "PRAGMA table_info(counterparties)").map { $0["name"] as String }

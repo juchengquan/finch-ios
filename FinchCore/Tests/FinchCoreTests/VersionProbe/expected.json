@@ -1,16 +1,17 @@
 {
-  "readerVersion": "2026-10-19T00:00:00Z",
+  "readersFrom": "2026-10-19T00:00:00Z",
+  "readersBelow": "2999-01-01T00:00:00Z",
   "databases": {
     "frozen.sqlite3": {
       "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
       "admit": { "admit": true }
     },
-    "frozen-plus-one.sqlite3": {
-      "probe": { "kind": "file", "schema": "2026-10-19T00:00:01Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:01Z", "freshVisit": false, "lowered": false },
-      "admit": { "refuse": "needsNewerApp", "floor": "2026-10-19T00:00:01Z" }
+    "too-new.sqlite3": {
+      "probe": { "kind": "file", "schema": "2999-01-01T00:00:00Z", "contract": "2999-01-01T00:00:00Z", "floor": "2999-01-01T00:00:00Z", "freshVisit": false, "lowered": false },
+      "admit": { "refuse": "needsNewerApp", "floor": "2999-01-01T00:00:00Z" }
     },
     "newer-admitting-floor.sqlite3": {
-      "probe": { "kind": "file", "schema": "2026-10-19T00:00:01Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
+      "probe": { "kind": "file", "schema": "2999-01-01T00:00:00Z", "contract": "2999-01-01T00:00:00Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
       "admit": { "admit": true }
     },
     "lowered.sqlite3": {
@@ -63,9 +64,9 @@
     },
     "format-2.finch": {
       "packFormatVersion": "2",
-      "minReaderVersion": "2026-10-19T00:00:01Z",
+      "minReaderVersion": "2999-01-01T00:00:00Z",
       "probeImport": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": null, "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": false },
-      "admitWithManifest": { "refuse": "needsNewerApp", "floor": "2026-10-19T00:00:01Z" }
+      "admitWithManifest": { "refuse": "needsNewerApp", "floor": "2999-01-01T00:00:00Z" }
     }
   }
 }

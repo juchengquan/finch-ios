@@ -3,9 +3,11 @@ import GRDB
 @testable import FinchCore
 
 /// Stamping (plans/2026-12-15-contract-and-versions-design.md §3.1-§3.2): versions
-/// only ever go up. No frozen GRDB step stamps a version; `runAll` stamps
+/// only ever go up. No frozen GRDB step stamps a version; `runFrozen` stamps
 /// `MAX(…, Schema.frozenVersion)` once, after the whole list, so a half-migrated
-/// file never claims it. An export copies the versions from the database (S6).
+/// file never claims it, and it runs only on a file with no `contract_version`. A new
+/// file is stamped with this build's three versions (S2). An export copies the versions
+/// from the database (S6).
 final class StampingTests: XCTestCase {
     private static let newer = "2027-02-01T00:00:00Z"
     private var dir: URL!
@@ -30,6 +32,15 @@ final class StampingTests: XCTestCase {
         try q.write { try $0.execute(sql: "DROP TABLE grdb_migrations") }
     }
 
+    /// A new ledger made to stand in for one from before the contract: no
+    /// `contract_version` or floor, and the given `schema_version`.
+    private func preContract(_ q: DatabaseQueue, _ schemaVersion: String) throws {
+        try q.write {
+            try $0.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",
+                           arguments: [schemaVersion])
+        }
+    }
+
     // MARK: - No frozen step stamps (§3.2 item 1)
 
     func test_theFrozenList_writesNoVersion_onAFreshFile() throws {
@@ -42,23 +53,74 @@ final class StampingTests: XCTestCase {
     func test_theFrozenList_writesNoVersion_onAnExistingFile() throws {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
-        try q.write { try $0.execute(sql: "UPDATE db_metadata SET schema_version = '2026-07-01T00:00:00Z'") }
+        try preContract(q, "2026-07-01T00:00:00Z")
         try webMade(q)
         try Migrations.makeMigrator().migrate(q)
         XCTAssertEqual(try metadata(q)?["schema_version"], "2026-07-01T00:00:00Z",
                        "every frozen step ran, and none of them stamped")
-        // runAll's one stamp, after the list.
-        try Migrations.runAll(on: q)
+        // runFrozen's one stamp, after the list.
+        try Migrations.runFrozen(on: q)
         XCTAssertEqual(try metadata(q)?["schema_version"], Schema.frozenVersion)
     }
 
-    func test_runAll_raisesAFileBelowFrozenVersion() throws {
+    func test_runFrozen_raisesAFileBelowFrozenVersion_andRunAllThenRunsTheContractSteps() throws {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
-        try q.write { try $0.execute(sql: "UPDATE db_metadata SET schema_version = '2026-08-12T01:00:00Z'") }
+        try preContract(q, "2026-08-12T01:00:00Z")
         try webMade(q)
-        try Migrations.runAll(on: q)
+        try Migrations.runFrozen(on: q)
         XCTAssertEqual(try metadata(q)?["schema_version"], Schema.frozenVersion)
+        try Migrations.runAll(on: q)
+        let row = try XCTUnwrap(try metadata(q))
+        XCTAssertEqual([row["schema_version"], row["contract_version"], row["min_reader_version"]] as [String?],
+                       [Schema.version, Schema.version, Schema.minReaderVersion])
+    }
+
+    func test_runAll_onAFreshFile_appliesTheSchema_stampsAllThree_andRunsNoFrozenStep() throws {
+        let q = try DatabaseQueue()
+        try Migrations.runAll(on: q)
+        let row = try XCTUnwrap(try metadata(q))
+        XCTAssertEqual([row["schema_version"], row["contract_version"], row["min_reader_version"]] as [String?],
+                       [Schema.version, Schema.version, Schema.minReaderVersion])
+        // shapeAt(Schema.version), plus the frozen list's bookkeeping (Option B), a known extra.
+        let check = ContractShape.check(try q.read { try ContractShape.fingerprint($0) },
+                                        against: try ContractShape.shapeAt(Schema.version))
+        XCTAssertEqual(check.differences, [])
+        XCTAssertEqual(check.extras, ["table grdb_migrations"])
+        // Made from Schema.ddl itself, not by the frozen list and the baseline upgrade's
+        // ALTERs: the stored statements are the contract's own text.
+        let reference = try DatabaseQueue()
+        try reference.write { try Schema.apply(to: $0) }
+        let sql = "SELECT sql FROM sqlite_master WHERE name = 'db_metadata'"
+        XCTAssertEqual(try q.read { try String.fetchOne($0, sql: sql) }, try reference.read { try String.fetchOne($0, sql: sql) })
+    }
+
+    /// The gate (§3.2 item 3): a file with a `contract_version` never goes back through the
+    /// frozen list, however an older build has since re-stamped its mirror.
+    func test_runAll_onAContractFile_neverRunsTheFrozenList() throws {
+        let q = try DatabaseQueue()
+        try Migrations.runAll(on: q)
+        try q.write { try $0.execute(sql: "UPDATE db_metadata SET schema_version = '2000-01-01T00:00:00Z'") }
+        try webMade(q)   // every frozen step would be due
+        try Migrations.runAll(on: q)
+        XCTAssertEqual(try metadata(q)?["schema_version"], "2000-01-01T00:00:00Z",
+                       "no frozen step ran, and the frozen stamp didn't either")
+    }
+
+    /// Option B (owner, open question 13; §2.6.1): every frozen identifier is recorded on a
+    /// contract file, so an older iOS build installed over this one runs no frozen step.
+    func test_runAll_recordsEveryFrozenIdentifier_onAFreshFile_andOnAWebMadeOne() throws {
+        let ids = Set(Migrations.frozenIdentifiers)
+        XCTAssertEqual(ids.count, 17)
+        let fresh = try DatabaseQueue()
+        try Migrations.runAll(on: fresh)
+        XCTAssertEqual(Set(try fresh.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations") }), ids)
+        // A web-made file the baseline upgrade has already run on: no grdb_migrations at all.
+        try webMade(fresh)
+        try Migrations.runAll(on: fresh)
+        XCTAssertEqual(Set(try fresh.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations") }), ids)
+        // The older build's own check: nothing left for it to run.
+        XCTAssertTrue(try fresh.read { try Migrations.makeMigrator().hasCompletedMigrations($0) })
     }
 
     /// The column has TEXT affinity, so the only value that stays non-text is a blob.
@@ -84,15 +146,27 @@ final class StampingTests: XCTestCase {
         XCTAssertEqual(try metadata(q)?["schema_version"], "7")
     }
 
-    func test_runAll_insertsAMissingRow_atFrozenVersion() throws {
+    func test_runFrozen_insertsAMissingRow_atFrozenVersion() throws {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
         try q.write { try $0.execute(sql: "DELETE FROM db_metadata") }
         try webMade(q)
-        try Migrations.runAll(on: q)
+        try Migrations.runFrozen(on: q)
         let row = try XCTUnwrap(try metadata(q))
         XCTAssertEqual(row["schema_version"], Schema.frozenVersion)
         XCTAssertEqual(row["app_name"], "finch")
+    }
+
+    func test_runFrozen_recordsWhichAppLastOpenedAFileFromBeforeTheContract() throws {
+        let q = try DatabaseQueue()
+        try Migrations.runAll(on: q)
+        try preContract(q, Schema.frozenVersion)
+        try q.write { try $0.execute(sql: "UPDATE db_metadata SET app_version = 'old', updated_at = 'old'") }
+        try webMade(q)
+        try Migrations.runFrozen(on: q)
+        let row = try XCTUnwrap(try metadata(q))
+        XCTAssertNotEqual(row["app_version"], "old")
+        XCTAssertNotEqual(row["updated_at"], "old")
     }
 
     // MARK: - Never lower (S3)
@@ -101,22 +175,15 @@ final class StampingTests: XCTestCase {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
         try q.write { db in
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
-            try db.execute(sql: """
-                UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?,
-                       app_version = 'old', updated_at = 'old'
-                """, arguments: [Self.newer, Self.newer, Schema.frozenVersion])
+            try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
+                           arguments: [Self.newer, Self.newer, Schema.frozenVersion])
         }
-        try webMade(q)   // so every frozen step runs over it
+        try webMade(q)
         try Migrations.runAll(on: q)
         let row = try XCTUnwrap(try metadata(q))
         XCTAssertEqual(row["schema_version"], Self.newer)
         XCTAssertEqual(row["contract_version"], Self.newer)
         XCTAssertEqual(row["min_reader_version"], Schema.frozenVersion)
-        // It still records which app last upgraded the file.
-        XCTAssertNotEqual(row["app_version"], "old")
-        XCTAssertNotEqual(row["updated_at"], "old")
     }
 
     /// A launch with nothing to migrate writes nothing, as before: the stamp runs
@@ -153,8 +220,6 @@ final class StampingTests: XCTestCase {
         let q = try DatabaseQueue(path: file.path)
         try Migrations.runAll(on: q)
         try q.write { db in
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
             try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
                            arguments: [Self.newer, Self.newer, Schema.frozenVersion])
         }
@@ -180,9 +245,20 @@ final class StampingTests: XCTestCase {
         XCTAssertEqual(manifest.packFormatVersion, "1")
     }
 
+    /// A new ledger is at this build's contract version, with its floor: format "2", which
+    /// every build from before the version checks refuses (§1.6).
+    func test_exportVersions_aNewFile_isFormat2_withItsContractVersionAndFloor() throws {
+        let q = try DatabaseQueue()
+        try Migrations.runAll(on: q)
+        XCTAssertEqual(try q.read { try Pack.ExportVersions.read($0) },
+                       Pack.ExportVersions(schemaVersion: Schema.version, minReaderVersion: Schema.minReaderVersion,
+                                           packFormatVersion: "2"))
+    }
+
     func test_exportVersions_aFileFromBeforeTheContract() throws {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
+        try preContract(q, Schema.frozenVersion)
         XCTAssertEqual(try q.read { try Pack.ExportVersions.read($0) },
                        Pack.ExportVersions(schemaVersion: Schema.frozenVersion, minReaderVersion: nil, packFormatVersion: "1"))
         // The file's own version, not the app's.
@@ -196,8 +272,6 @@ final class StampingTests: XCTestCase {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
         try q.write { db in
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
             try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
                            arguments: [Schema.frozenVersion, Self.newer, Schema.frozenVersion])
         }
@@ -210,8 +284,6 @@ final class StampingTests: XCTestCase {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
         try q.write { db in
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN contract_version TEXT")
-            try db.execute(sql: "ALTER TABLE db_metadata ADD COLUMN min_reader_version TEXT")
             try db.execute(sql: "UPDATE db_metadata SET schema_version = ?, contract_version = ?, min_reader_version = ?",
                            arguments: [Self.newer, Self.newer, Self.newer])
         }

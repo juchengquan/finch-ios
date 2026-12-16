@@ -662,9 +662,23 @@ final class VersionRefusalTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: staging) }
         try FileManager.default.copyItem(at: try Pack.extract(parsed, to: staging).dbPath,
                                          to: dir.appendingPathComponent(older))
+        // A failed upgrade leaves a file from before the contract: no contract_version.
+        try Self.makePreContract(dir.appendingPathComponent(older))
         let copy = try XCTUnwrap(store.keptCopies().first { $0.name == older })
         let olderPack = try await store.keptCopyPack(copy)
         XCTAssertEqual(try Pack.parse(olderPack).manifest.packFormatVersion, "1")
+    }
+
+    /// Clear a ledger's contract versions, as on every file from before the contract.
+    /// Synchronous on purpose: inside an async test GRDB's `write` resolves to its async
+    /// overload.
+    private static func makePreContract(_ url: URL) throws {
+        let q = try DatabaseQueue(path: url.path)
+        try q.write {
+            try $0.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",
+                           arguments: [Schema.frozenVersion])
+        }
+        try q.close()
     }
 
     /// A file SQLite can't read at all goes in raw, and in format "2": an older

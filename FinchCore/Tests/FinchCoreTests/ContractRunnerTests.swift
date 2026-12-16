@@ -54,9 +54,9 @@ final class ContractRunnerTests: XCTestCase {
         try q.writeWithoutTransaction { try Int.fetchOne($0, sql: "PRAGMA \(p)") ?? -1 }
     }
 
-    func testShipsWithNoStepsAndLeavesALedgerAsItWas() throws {
-        XCTAssertEqual(ContractSteps.all, [])
-        let q = try ledger()
+    func testShipsWithTheBaselineUpgradeFirst_andLeavesALedgerAtTheNewestStepAsItWas() throws {
+        XCTAssertEqual(ContractSteps.all.first?.version, Schema.baselineVersion)
+        let q = try ledger(Schema.version)
         let before = try meta(q)
         XCTAssertEqual(try ContractRunner.run(on: q, now: now, instanceId: "i"), [])
         XCTAssertEqual(try meta(q), before)

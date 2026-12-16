@@ -381,9 +381,11 @@ END
     }
 
     /// Port of `ensureMetadataRow` (schema.ts): INSERT the id=1 metadata row, stamped
-    /// `Schema.version`, when it is missing; on an existing row, record only which
+    /// `Schema.frozenVersion`, when it is missing; on an existing row, record only which
     /// app last upgraded the file. It never writes a version there: a file a newer
     /// finch stamped keeps its stamp, and a version only ever goes up (S3, design §3.1).
+    /// Only the frozen list's stamp calls it, so a row it inserts is at the version the
+    /// frozen list brings a file to; the contract steps take it on from there.
     static func ensureMetadataRow(_ db: Database) throws {
         let now = ISO8601DateFormatter().string(from: Date())
         try db.execute(sql: """
@@ -392,7 +394,7 @@ END
             ON CONFLICT(id) DO UPDATE SET
               app_version = excluded.app_version,
               updated_at = excluded.updated_at
-            """, arguments: [Schema.appName, Schema.version, FinchCore.version, now, now])
+            """, arguments: [Schema.appName, Schema.frozenVersion, FinchCore.version, now, now])
     }
 
     /// The frozen list's one stamp, after `migrate` returns (design §3.2 item 1):
@@ -481,11 +483,93 @@ END
         try db.execute(sql: "PRAGMA legacy_alter_table = OFF")
     }
 
-    /// Run the migration on the given queue, then stamp once. Idempotent.
-    public static func runAll(on dbQueue: DatabaseQueue) throws {
+    /// Bring an admitted ledger up to this build (design §3.2, §4.4, §5.4), the same order
+    /// as the web's `upgradeLedger`:
+    /// - **a brand-new, empty file:** `Schema.ddl` and the S2 stamp, so it never runs the
+    ///   frozen list;
+    /// - **a file from before the contract** (`contract_version` NULL): the frozen GRDB list,
+    ///   then its one `FROZEN_VERSION` stamp;
+    /// - then the contract runner: every step above `contract_version` (the baseline
+    ///   upgrade first);
+    /// - then the bookkeeping for older iOS builds (Option B, §2.6.1).
+    ///
+    /// On a file at or past the baseline the migrator is never built: GRDB creates
+    /// `grdb_migrations` even when nothing is due, so building it "just in case" would write.
+    /// Idempotent. A failed contract step throws `ContractStepError` and leaves the file at
+    /// its last completed step.
+    public static func runAll(on dbQueue: DatabaseQueue, now: String = Migrations.nowISO()) throws {
+        if try dbQueue.read({ try isEmpty($0) }) {
+            try dbQueue.write { db in
+                try Schema.apply(to: db)
+                try stampFresh(db)
+            }
+        } else if try dbQueue.read({ try ContractRunner.contractVersion($0) }).isEmpty {
+            try runFrozen(on: dbQueue)
+        }
+        try ContractRunner.run(on: dbQueue, now: now, instanceId: UUID().uuidString)
+        try fillFrozenBookkeeping(dbQueue)
+    }
+
+    /// The frozen GRDB list and its one stamp, as every build before the contract ran it on
+    /// open. Only `runAll` (for a file without `contract_version`) and the era corpus's iOS
+    /// post-frozen state (`ContractEras.makeIOSPostFrozen`) call it.
+    public static func runFrozen(on dbQueue: DatabaseQueue) throws {
         let migrator = makeMigrator(clearsReviewBacklog: try wasOpenedByIOS(dbQueue))
         let stepsRan = try dbQueue.read { try !migrator.hasCompletedMigrations($0) }
         try migrator.migrate(dbQueue)
         try dbQueue.write { try stampFrozenOnce($0, stepsRan: stepsRan) }
+    }
+
+    /// `now` as the contract wants it: ISO-8601 UTC, whole seconds.
+    public static func nowISO() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: Date())
+    }
+
+    /// No table of its own yet: a file `bootstrap` just created (the probe said Fresh).
+    static func isEmpty(_ db: Database) throws -> Bool {
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'") == 0
+    }
+
+    /// S2 (design §3.1): a brand-new ledger is stamped with this build's versions, all three.
+    /// Its `contract_version` keeps the frozen list off it for good.
+    static func stampFresh(_ db: Database) throws {
+        let now = nowISO()
+        try db.execute(sql: """
+            INSERT INTO db_metadata (id, app_name, schema_version, contract_version, min_reader_version,
+                                     app_version, created_at, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              schema_version     = MAX(COALESCE(schema_version, ''), excluded.schema_version),
+              contract_version   = MAX(COALESCE(contract_version, ''), excluded.contract_version),
+              min_reader_version = MAX(COALESCE(min_reader_version, ''), excluded.min_reader_version),
+              app_version = excluded.app_version, updated_at = excluded.updated_at
+            """, arguments: [Schema.appName, Schema.version, Schema.version, Schema.minReaderVersion,
+                             FinchCore.version, now, now])
+    }
+
+    /// Every frozen GRDB identifier, in registration order.
+    public static var frozenIdentifiers: [String] { makeMigrator().migrations }
+
+    /// Option B (owner, open question 13; design §2.6.1): on a file with `contract_version`
+    /// set, `grdb_migrations` exists and holds **every** frozen identifier, so an older iOS
+    /// build installed over this one runs no frozen step on it: no old DDL re-run, nothing
+    /// brought back, no failure it could force. Writes only when an identifier is missing.
+    static func fillFrozenBookkeeping(_ dbQueue: DatabaseQueue) throws {
+        let ids = frozenIdentifiers
+        let complete = try dbQueue.read { db -> Bool in
+            guard try !ContractRunner.contractVersion(db).isEmpty else { return true }   // not a contract file
+            guard try db.tableExists("grdb_migrations") else { return false }
+            return try Set(String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations")).isSuperset(of: ids)
+        }
+        if complete { return }
+        try dbQueue.write { db in
+            // GRDB's own DDL (DatabaseMigrator.swift), so an older GRDB reads it as its own.
+            try db.execute(sql: "CREATE TABLE IF NOT EXISTS grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)")
+            for id in ids {
+                try db.execute(sql: "INSERT OR IGNORE INTO grdb_migrations (identifier) VALUES (?)", arguments: [id])
+            }
+        }
     }
 }

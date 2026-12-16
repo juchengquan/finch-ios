@@ -91,8 +91,44 @@ enum RestoreWording {
            (message ?? store.dataError) == launchRefusal(refusal) {
             return String(localized: "Update finch")
         }
+        if let hold = store.liveFileHold, (message ?? store.dataError) == olderVersionHeld(newProblems: hold.newProblems) {
+            return String(localized: "Ledger not opened")
+        }
         return String(localized: "Data problem")
     }
+
+    // MARK: After an older version of finch opened the ledger (contract design §2.6.2)
+    //
+    // Open question 12, worded as the owner chose it (design §10). finch says "N problems"
+    // with a separate sentence for one, since the catalog has no plural forms.
+
+    /// Q12 (a) and (b): the one-time notice once finch has recovered the ledger.
+    static func olderVersionChecked(problems: Int) -> String {
+        switch problems {
+        case 0: return String(localized: "An older version of finch opened this ledger. finch has checked it and found no problems.")
+        case 1: return String(localized: "An older version of finch opened this ledger. finch found 1 problem: see Settings › About › Database.")
+        default: return String(localized: "An older version of finch opened this ledger. finch found \(problems) problems: see Settings › About › Database.")
+        }
+    }
+
+    /// Q12 (c): the ledger is held.
+    static func olderVersionHeld(newProblems: Int) -> String {
+        newProblems == 1
+            ? String(localized: "An older version of finch changed this ledger, and finch found 1 new problem. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.")
+            : String(localized: "An older version of finch changed this ledger, and finch found \(newProblems) new problems. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.")
+    }
+
+    /// An audit problem's title in the Settings list: its code, as the web names it, except
+    /// the one kind that isn't about the books, which says what it is.
+    static func auditProblemTitle(_ code: Audit.Code) -> String {
+        code == .broughtBackTable ? String(localized: "Data an older finch left behind") : code.rawValue
+    }
+
+    /// The title over the one-time notice.
+    static var olderVersionCheckedTitle: String { String(localized: "finch checked this ledger") }
+
+    /// The button that upgrades a held ledger, keeping a copy first.
+    static var upgradeAnyway: String { String(localized: "Upgrade anyway") }
 
     /// The Backups screens' row for the ledger this version refused, shown only then.
     static var exportRefusedRow: String { String(localized: "Export a copy") }

@@ -31,8 +31,9 @@ struct SettingsBackupsView: View {
     @State private var exportedCopy: ExportedFile?
     @State private var exportError: String?
     @State private var exportingRefused = false    // Export a copy in flight (#892)
+    @State private var upgrading = false           // Upgrade anyway in flight (§2.6.2)
 
-    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused }
+    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused || upgrading }
 
     private var entries: [BackupEntry] {
         BackupHistory.merge(local: backups.localBackups(), iCloud: icloud.remoteBackups)
@@ -45,7 +46,30 @@ struct SettingsBackupsView: View {
             // First, and only while the version check refuses the ledger on this
             // device (#892): that ledger as it is, so it can be kept or opened in a
             // newer finch.
-            if store.liveFileRefusal != nil {
+            if let hold = store.liveFileHold {
+                // Held after an older finch changed the ledger (Q12 c): upgrade it anyway
+                // (finch keeps a copy first), or keep a copy of it as it is.
+                Section {
+                    Button { Task { await upgradeAnyway() } } label: {
+                        HStack {
+                            Label(RestoreWording.upgradeAnyway, systemImage: "arrow.up.circle")
+                            Spacer()
+                            if upgrading { ProgressView() }
+                        }
+                    }
+                    .disabled(isBusy)
+                    Button { Task { await exportRefused() } } label: {
+                        HStack {
+                            Label(RestoreWording.exportRefusedRow, systemImage: "square.and.arrow.up")
+                            Spacer()
+                            if exportingRefused { ProgressView() }
+                        }
+                    }
+                    .disabled(isBusy)
+                } footer: {
+                    Text(RestoreWording.olderVersionHeld(newProblems: hold.newProblems))
+                }
+            } else if store.liveFileRefusal != nil {
                 Section {
                     Button { Task { await exportRefused() } } label: {
                         HStack {
@@ -277,6 +301,15 @@ struct SettingsBackupsView: View {
 
     /// The refused ledger as it is, gated like the Export button: the pack holds the
     /// whole ledger.
+    /// Keep a copy of the held ledger, then upgrade and open it (§2.6.2 step 5).
+    private func upgradeAnyway() async {
+        guard !isBusy else { return }
+        upgrading = true
+        defer { upgrading = false }
+        do { try await store.upgradeAnyway() }
+        catch { store.dataError = error.localizedDescription }
+    }
+
     private func exportRefused() async {
         guard !isBusy, await gate.confirmSensitive() else { return }
         exportingRefused = true

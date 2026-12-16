@@ -19,6 +19,10 @@ public enum Audit {
         case kindShape        = "kind-shape"
         case trialBalance     = "trial-balance"
         case balanceDrift     = "balance-drift"
+        /// File-wide, and only in the unscoped audit: a table an older finch brought back,
+        /// with rows (contract design §2.6.2 step 1, "reported as an audit problem"). The
+        /// web's `brought-back.ts` is the same check, with the same detail text.
+        case broughtBackTable = "brought-back-table"
     }
 
     /// One audit problem. Mirrors the web `AuditProblem` (`entries.ts:708`):
@@ -33,17 +37,48 @@ public enum Audit {
         }
     }
 
-    /// Run all 10 checks (optionally scoped to one ledger). Empty array = clean.
+    /// Run all 10 checks (optionally scoped to one ledger), and, unscoped, the tables an
+    /// older finch brought back. Empty array = clean. `steps` is what this build runs
+    /// (tests pass others).
     public static func run(on dbQueue: DatabaseQueue, ledgerId: String? = nil,
-                           checkBalances: Bool = true) throws -> [AuditProblem] {
-        try dbQueue.read { db in try run(on: db, ledgerId: ledgerId, checkBalances: checkBalances) }
+                           checkBalances: Bool = true, steps: [ContractStep] = ContractSteps.all) throws -> [AuditProblem] {
+        try dbQueue.read { db in try run(on: db, ledgerId: ledgerId, checkBalances: checkBalances, steps: steps) }
+    }
+
+    /// `goals: 1 row`, `goals: 3 rows`: both apps word it the same.
+    static func broughtBackDetail(_ table: String, rows: Int) -> String { "\(table): \(rows) row\(rows == 1 ? "" : "s")" }
+
+    /// The tables neither in the shape of the ledger's own contract version nor known
+    /// extras, that hold rows: data an older build wrote that this build will never read.
+    /// Nothing on a file from before the contract, or one a newer finch shaped.
+    static func broughtBackTables(_ db: Database, steps: [ContractStep]) throws -> [AuditProblem] {
+        guard try db.tableExists("db_metadata"),
+              try db.columns(in: "db_metadata").contains(where: { $0.name == "contract_version" }),
+              let cv = try String.fetchOne(db, sql: "SELECT contract_version FROM db_metadata WHERE id = 1"),
+              !cv.isEmpty, cv <= (steps.last?.version ?? Schema.version) else { return [] }
+        let shape = steps == ContractSteps.all ? try ContractShape.shapeAt(cv) : try ContractShape.build(upTo: cv, steps: steps)
+        let tables = try Row.fetchAll(db, sql: """
+            SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name
+            """)
+        let virtuals = tables.filter { (($0["sql"] as String?) ?? "").uppercased().hasPrefix("CREATE VIRTUAL TABLE") }
+            .map { $0["name"] as String }
+        var problems: [AuditProblem] = []
+        for t in tables {
+            let name: String = t["name"]
+            if shape.tables[name] != nil || ContractKnownExtras.tables.contains(name)
+                || virtuals.contains(where: { name.hasPrefix($0 + "_") }) { continue }
+            let quoted = "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+            let rows = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(quoted)") ?? 0
+            if rows > 0 { problems.append(AuditProblem(code: .broughtBackTable, detail: broughtBackDetail(name, rows: rows))) }
+        }
+        return problems
     }
 
     /// The same checks against an open `Database` — callable inside a write
     /// transaction (e.g. the post-`changeLedgerBase` sweep, which must run before
     /// commit so a failed recompute rolls back).
     public static func run(on db: Database, ledgerId: String? = nil,
-                           checkBalances: Bool = true) throws -> [AuditProblem] {
+                           checkBalances: Bool = true, steps: [ContractStep] = ContractSteps.all) throws -> [AuditProblem] {
             var problems: [AuditProblem] = []
             // `${scope}` in the web: an `AND e.ledger_id = ?` tail when scoped.
             let scope = ledgerId != nil ? "AND e.ledger_id = ?" : ""
@@ -175,6 +210,8 @@ public enum Audit {
                         detail: "account \(id): cached \(jsNum(r["cached"])) vs derived \(jsNum(r["derived"]))"))
                 }
             }
+            // File-wide, so only in the unscoped audit: tables an older finch brought back.
+            if ledgerId == nil { problems += try broughtBackTables(db, steps: steps) }
             return problems
     }
 }

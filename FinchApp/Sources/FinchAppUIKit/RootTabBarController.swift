@@ -336,8 +336,33 @@ final class RootTabBarController: UITabBarController {
                 guard let self, let message, !message.isEmpty else { return }
                 let alert = UIAlertController(title: RestoreWording.dataErrorTitle(self.store, message: message),
                                               message: message, preferredStyle: .alert)
+                // Held after an older finch changed the ledger (Q12 c): the way on is right
+                // here. Restore and Export a copy are in Settings › Backups, as for a refusal.
+                if self.store.liveFileHold != nil {
+                    alert.addAction(UIAlertAction(title: RestoreWording.upgradeAnyway, style: .default) { _ in
+                        self.store.dataError = nil
+                        Task { @MainActor in
+                            do { try await self.store.upgradeAnyway() }
+                            catch { self.store.dataError = error.localizedDescription }
+                        }
+                    })
+                }
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel) { _ in
                     self.store.dataError = nil
+                })
+                self.topMost().present(alert, animated: true)
+            }
+            .store(in: &cancellables)
+
+        // Once, after finch recovered a ledger an older version had opened (Q12 a, b).
+        store.$ledgerNotice
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] message in
+                guard let self, let message, !message.isEmpty else { return }
+                let alert = UIAlertController(title: RestoreWording.olderVersionCheckedTitle,
+                                              message: message, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel) { _ in
+                    self.store.ledgerNotice = nil
                 })
                 self.topMost().present(alert, animated: true)
             }

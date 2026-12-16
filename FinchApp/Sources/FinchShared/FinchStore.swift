@@ -84,12 +84,24 @@ public final class FinchStore: ObservableObject {
     @Published public internal(set) var liveFileRefusal: VersionProbe.Refusal? {
         didSet { if liveFileRefusal != nil { markWidgetStale(true) } }
     }
+    /// The ledger is held: an older version of finch changed it, and finch's check found
+    /// problems that weren't on record, with an upgrade waiting (contract design §2.6.2
+    /// step 5, open question 12 c). Not shown, like a refused file; it can be exported as it
+    /// is, replaced (a copy kept first), or upgraded anyway (`upgradeAnyway`, which keeps a
+    /// copy first). Set by `bootstrap`, cleared once a ledger opens.
+    @Published public internal(set) var liveFileHold: LiveFileHold?
+    /// What to tell the user once, after finch recovered a ledger an older version had
+    /// opened (open question 12 a and b). The shell shows it and clears it.
+    @Published public internal(set) var ledgerNotice: String?
     /// The last launch found the file locked by another process (the widget, the
     /// share extension, an App Intent): not a refusal. `reopenAfterBusyLaunch` tries
     /// again on the next return to the foreground (design §2.1.1).
     private(set) var liveFileBusy = false
     /// How long the launch's version check waits on another connection's lock.
     var liveProbeBusyTimeout: TimeInterval = VersionProbe.busyTimeout
+    /// The contract steps the live ledger is brought up to: the contract's own. Tests add
+    /// a step waiting above the ledger to reach a hold (contract design §2.6.2 step 5).
+    var contractSteps: [ContractStep] = ContractSteps.all
 
     // Shared with the ImportExport / ViewHelpers extensions (hence internal).
     var dbQueue: DatabaseQueue? {
@@ -200,7 +212,8 @@ public final class FinchStore: ObservableObject {
         // a migration or a seed would change a ledger this build can't promise to
         // read correctly (version-checks design §2.2, §2.3). It only reads.
         let admission: VersionProbe.Admission
-        switch Self.versionCheck(at: liveDBURL, purpose: .live, busyTimeout: liveProbeBusyTimeout) {
+        switch Self.versionCheck(at: liveDBURL, purpose: .live, busyTimeout: liveProbeBusyTimeout,
+                                 readerVersion: contractSteps.last?.version ?? Schema.version) {
         case .success(let a):
             admission = a
         case .failure:
@@ -235,7 +248,29 @@ public final class FinchStore: ObservableObject {
             return
         }
         do {
-            try Migrations.runAll(on: live)
+            // When an older finch has opened the ledger, runAll recovers it first
+            // (contract design §2.6.2) and may hold it, writing nothing further.
+            switch try Migrations.runAll(on: live, steps: contractSteps).recovery {
+            case .none:
+                liveFileHold = nil
+            case .recovered(let problemCount, _):
+                liveFileHold = nil
+                ledgerNotice = RestoreWording.olderVersionChecked(problems: problemCount)
+            case .held(let newProblems, _):
+                try? live.close()
+                liveFileHold = LiveFileHold(newProblems: newProblems.count)
+                dataError = RestoreWording.olderVersionHeld(newProblems: newProblems.count)
+                liveFileUnopened = true
+                return
+            case .tooNew(let contractVersion):
+                // Last upgraded by a finch newer than this one: held as such, nothing
+                // in it written (Q12 d).
+                try? live.close()
+                liveFileRefusal = .needsNewerApp(floor: contractVersion)
+                dataError = RestoreWording.launchRefusal(.needsNewerApp(floor: contractVersion))
+                liveFileUnopened = true
+                return
+            }
         } catch {
             // A failed migration leaves the schema in an unknown state — don't
             // operate on it. Surface the error instead of silently degrading.
@@ -308,11 +343,12 @@ public final class FinchStore: ObservableObject {
     /// launch, Export a copy. Only reads.
     nonisolated static func versionCheck(at url: URL, purpose: VersionProbe.Purpose,
                                          busyTimeout: TimeInterval = VersionProbe.busyTimeout,
-                                         manifest: PackManifest? = nil) -> Result<VersionProbe.Admission, Error> {
+                                         manifest: PackManifest? = nil,
+                                         readerVersion: String = Schema.version) -> Result<VersionProbe.Admission, Error> {
         do {
             return .success(VersionProbe.admit(try VersionProbe.probe(at: url, purpose: purpose,
                                                                       busyTimeout: busyTimeout),
-                                               manifest: manifest))
+                                               manifest: manifest, readerVersion: readerVersion))
         } catch {
             var config = Configuration()
             config.readonly = true
@@ -356,13 +392,26 @@ public final class FinchStore: ObservableObject {
     /// off-main concurrently with the projection is safe.
     func runAuditInBackground() {
         guard let q = dbQueue else { return }
+        let steps = contractSteps
         Task.detached(priority: .utility) {
-            let problems = (try? Audit.run(on: q)) ?? []
+            let problems = (try? Audit.run(on: q, steps: steps)) ?? []
+            // Every full audit is recorded, from the whole list (contract design §2.6.2
+            // step 4): a later recovery tells the problems an older finch brought from
+            // these. A held ledger has no dbQueue, so it never gets here.
+            Self.recordAudit(problems, on: q)
             await MainActor.run { self.auditProblems = problems }
             #if DEBUG
             LaunchTiming.mark("audit done")
             #endif
         }
+    }
+
+    /// Record a full audit as the ledger's last one (contract design §2.6.2 step 4).
+    /// Synchronous on purpose: inside a task GRDB's `write` resolves to its async overload.
+    /// Best effort: a ledger that can't take the write keeps its earlier record.
+    nonisolated static func recordAudit(_ problems: [Audit.AuditProblem], on q: DatabaseQueue) {
+        try? q.write { try LoweredRecovery.recordAudit($0, now: Migrations.nowISO(),
+                                                     problems: problems.map(LoweredRecovery.Problem.init)) }
     }
 
     /// Minimal starter so a brand-new install can write immediately (per the
@@ -745,4 +794,10 @@ public final class FinchStore: ObservableObject {
             schemaVersion: meta?.schema ?? Schema.version,
             lastImportedAt: lastImported, rowCounts: counts)
     }
+}
+
+/// Why the ledger is held after an older version of finch changed it (contract design §2.6.2
+/// step 5): how many problems finch's check found that weren't on record.
+public struct LiveFileHold: Equatable, Sendable {
+    public let newProblems: Int
 }

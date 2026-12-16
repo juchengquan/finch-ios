@@ -103,9 +103,26 @@ struct FinchApp: App {
             .alert(RestoreWording.dataErrorTitle(store), isPresented: Binding(
                 get: { store.dataError != nil },
                 set: { if !$0 { store.dataError = nil } })) {
+                // Held after an older finch changed the ledger (Q12 c).
+                if store.liveFileHold != nil {
+                    Button(RestoreWording.upgradeAnyway) {
+                        Task {
+                            do { try await store.upgradeAnyway() }
+                            catch { store.dataError = error.localizedDescription }
+                        }
+                    }
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(store.dataError ?? "")
+            }
+            // Once, after finch recovered a ledger an older version had opened (Q12 a, b).
+            .alert(RestoreWording.olderVersionCheckedTitle, isPresented: Binding(
+                get: { store.ledgerNotice != nil },
+                set: { if !$0 { store.ledgerNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.ledgerNotice ?? "")
             }
             // Phase 3 (Mac/⌘K): global palette + new-transaction presentation.
             .sheet(isPresented: $router.showCommandPalette) {

@@ -483,12 +483,26 @@ END
         try db.execute(sql: "PRAGMA legacy_alter_table = OFF")
     }
 
-    /// Bring an admitted ledger up to this build (design §3.2, §4.4, §5.4), the same order
-    /// as the web's `upgradeLedger`:
+    /// Which file `runAll` is opening: the live ledger runs the full recovery when an older
+    /// finch has opened it (and may hold it); an import's staged copy runs its variant
+    /// (design §2.6.3), never the live one: a hold or a notice means nothing on a staged file.
+    public enum Purpose: Sendable { case live, `import` }
+
+    /// What `runAll` did.
+    public struct OpenResult: Equatable, Sendable {
+        /// The live ledger's recovery: `.none` unless an older finch had opened it.
+        public var recovery: LoweredRecovery.Live = .none
+        public init(recovery: LoweredRecovery.Live = .none) { self.recovery = recovery }
+    }
+
+    /// Bring an admitted ledger up to this build (design §3.2, §4.4, §5.4, §2.6), the same
+    /// order as the web's `upgradeLedger`:
     /// - **a brand-new, empty file:** `Schema.ddl` and the S2 stamp, so it never runs the
     ///   frozen list;
     /// - **a file from before the contract** (`contract_version` NULL): the frozen GRDB list,
     ///   then its one `FROZEN_VERSION` stamp;
+    /// - **a ledger an older finch opened** (`lowered`): the recovery (`LoweredRecovery`);
+    ///   a held one, or one too new to recover, gets no further write;
     /// - then the contract runner: every step above `contract_version` (the baseline
     ///   upgrade first);
     /// - then the bookkeeping for older iOS builds (Option B, §2.6.1).
@@ -496,8 +510,11 @@ END
     /// On a file at or past the baseline the migrator is never built: GRDB creates
     /// `grdb_migrations` even when nothing is due, so building it "just in case" would write.
     /// Idempotent. A failed contract step throws `ContractStepError` and leaves the file at
-    /// its last completed step.
-    public static func runAll(on dbQueue: DatabaseQueue, now: String = Migrations.nowISO()) throws {
+    /// its last completed step. `steps` is what this build runs (tests pass others).
+    @discardableResult
+    public static func runAll(on dbQueue: DatabaseQueue, purpose: Purpose = .live,
+                              steps: [ContractStep] = ContractSteps.all,
+                              now: String = Migrations.nowISO()) throws -> OpenResult {
         if try dbQueue.read({ try isEmpty($0) }) {
             try dbQueue.write { db in
                 try Schema.apply(to: db)
@@ -506,8 +523,20 @@ END
         } else if try dbQueue.read({ try ContractRunner.contractVersion($0) }).isEmpty {
             try runFrozen(on: dbQueue)
         }
-        try ContractRunner.run(on: dbQueue, now: now, instanceId: UUID().uuidString)
+        var result = OpenResult()
+        switch purpose {
+        case .import:
+            try LoweredRecovery.recoverImported(dbQueue, steps: steps, now: now)
+        case .live:
+            result.recovery = try LoweredRecovery.recoverLive(dbQueue, steps: steps, now: now)
+            switch result.recovery {
+            case .held, .tooNew: return result   // nothing else writes a held ledger
+            case .recovered, .none: break
+            }
+        }
+        try ContractRunner.run(on: dbQueue, steps: steps, now: now, instanceId: UUID().uuidString)
         try fillFrozenBookkeeping(dbQueue)
+        return result
     }
 
     /// The frozen GRDB list and its one stamp, as every build before the contract ran it on

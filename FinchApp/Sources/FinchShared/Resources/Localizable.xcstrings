@@ -1535,6 +1535,56 @@
         }
       }
     },
+    "An older version of finch changed this ledger, and finch found %lld new problems. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的 finch 修改过这个账本，finch 发现了 %lld 个新问题。你可以仍然升级（finch 会先保留一份副本）、恢复备份，或导出一份副本保存。"
+          }
+        }
+      }
+    },
+    "An older version of finch changed this ledger, and finch found 1 new problem. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的 finch 修改过这个账本，finch 发现了 1 个新问题。你可以仍然升级（finch 会先保留一份副本）、恢复备份，或导出一份副本保存。"
+          }
+        }
+      }
+    },
+    "An older version of finch opened this ledger. finch found %lld problems: see Settings › About › Database.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的 finch 打开过这个账本。finch 发现了 %lld 个问题：请到 设置 › 关于 › 数据库 查看。"
+          }
+        }
+      }
+    },
+    "An older version of finch opened this ledger. finch found 1 problem: see Settings › About › Database.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的 finch 打开过这个账本。finch 发现了 1 个问题：请到 设置 › 关于 › 数据库 查看。"
+          }
+        }
+      }
+    },
+    "An older version of finch opened this ledger. finch has checked it and found no problems.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本的 finch 打开过这个账本。finch 已检查过，没有发现问题。"
+          }
+        }
+      }
+    },
     "Analytics": {
       "localizations": {
         "zh-Hans": {
@@ -2961,6 +3011,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "数据"
+          }
+        }
+      }
+    },
+    "Data an older finch left behind": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版本 finch 留下的数据"
           }
         }
       }
@@ -5441,6 +5501,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "账本"
+          }
+        }
+      }
+    },
+    "Ledger not opened": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账本未打开"
           }
         }
       }
@@ -10285,6 +10355,16 @@
         }
       }
     },
+    "Upgrade anyway": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍然升级"
+          }
+        }
+      }
+    },
     "Use “%@”": {
       "localizations": {
         "zh-Hans": {
@@ -10731,6 +10811,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "finch 无法判断此账本需要哪个版本，因此没有打开。请更新 finch，或恢复一个备份。其中的内容没有任何改动。"
+          }
+        }
+      }
+    },
+    "finch checked this ledger": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "finch 已检查此账本"
           }
         }
       }

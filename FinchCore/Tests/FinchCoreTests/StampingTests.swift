@@ -100,11 +100,14 @@ final class StampingTests: XCTestCase {
     func test_runAll_onAContractFile_neverRunsTheFrozenList() throws {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
-        try q.write { try $0.execute(sql: "UPDATE db_metadata SET schema_version = '2000-01-01T00:00:00Z'") }
         try webMade(q)   // every frozen step would be due
+        // A canary only a frozen step repairs (2026-11-24-pending-kind-triggers). The
+        // file isn't lowered, so no recovery runs either.
+        try q.write { try $0.execute(sql: "DROP TRIGGER tr_entry_pending_kind_insert") }
         try Migrations.runAll(on: q)
-        XCTAssertEqual(try metadata(q)?["schema_version"], "2000-01-01T00:00:00Z",
-                       "no frozen step ran, and the frozen stamp didn't either")
+        XCTAssertNil(try q.read { try String.fetchOne($0, sql: "SELECT name FROM sqlite_master WHERE name = 'tr_entry_pending_kind_insert'") },
+                     "no frozen step ran")
+        XCTAssertEqual(try metadata(q)?["schema_version"], Schema.version)
     }
 
     /// Option B (owner, open question 13; §2.6.1): every frozen identifier is recorded on a

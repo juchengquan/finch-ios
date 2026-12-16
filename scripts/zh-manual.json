@@ -1124,5 +1124,14 @@
   "Saved by a newer finch, kept on %@": "由更新版本的 finch 保存，保留于 %@",
   "Update finch": "更新 finch",
   "This import is no longer available. Import the file again to try it.": "此导入已不可用。请重新导入该文件再试。",
-  "Out of date · open finch": "数据已过时 · 打开 finch 查看"
+  "Out of date · open finch": "数据已过时 · 打开 finch 查看",
+  "An older version of finch opened this ledger. finch has checked it and found no problems.": "旧版本的 finch 打开过这个账本。finch 已检查过，没有发现问题。",
+  "An older version of finch opened this ledger. finch found 1 problem: see Settings › About › Database.": "旧版本的 finch 打开过这个账本。finch 发现了 1 个问题：请到 设置 › 关于 › 数据库 查看。",
+  "An older version of finch opened this ledger. finch found %lld problems: see Settings › About › Database.": "旧版本的 finch 打开过这个账本。finch 发现了 %lld 个问题：请到 设置 › 关于 › 数据库 查看。",
+  "An older version of finch changed this ledger, and finch found 1 new problem. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.": "旧版本的 finch 修改过这个账本，finch 发现了 1 个新问题。你可以仍然升级（finch 会先保留一份副本）、恢复备份，或导出一份副本保存。",
+  "An older version of finch changed this ledger, and finch found %lld new problems. Upgrade anyway (finch keeps a copy first), restore a backup, or export a copy to keep it.": "旧版本的 finch 修改过这个账本，finch 发现了 %lld 个新问题。你可以仍然升级（finch 会先保留一份副本）、恢复备份，或导出一份副本保存。",
+  "finch checked this ledger": "finch 已检查此账本",
+  "Upgrade anyway": "仍然升级",
+  "Ledger not opened": "账本未打开",
+  "Data an older finch left behind": "旧版本 finch 留下的数据"
 }

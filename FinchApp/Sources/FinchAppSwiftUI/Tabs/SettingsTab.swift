@@ -475,7 +475,7 @@ struct AuditDetailView: View {
     var body: some View {
         List(problems, id: \.self) { problem in
             VStack(alignment: .leading, spacing: 2) {
-                Text(problem.code.rawValue).font(.headline)
+                Text(verbatim: RestoreWording.auditProblemTitle(problem.code)).font(.headline)
                 if let entryId = problem.entryId {
                     Text("entry: \(entryId)").font(.caption).foregroundStyle(.secondary)
                 }

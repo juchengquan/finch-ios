@@ -309,7 +309,7 @@ final class AuditProblemsVC: UIViewController {
             let problem = self.problems[index]
             cell.contentConfiguration = UIHostingConfiguration {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: problem.code.rawValue).font(.headline)
+                    Text(verbatim: RestoreWording.auditProblemTitle(problem.code)).font(.headline)
                     if let entryId = problem.entryId {
                         Text("entry: \(entryId)").font(.caption).foregroundStyle(.secondary)
                     }

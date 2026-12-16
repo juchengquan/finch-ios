@@ -182,8 +182,12 @@ Behavioral mirror of the web DB layer, verified against fixtures the web exports
   `Migrations.runAll` is the open path: a new file gets `Schema.ddl` and the S2 stamp; the
   frozen GRDB list (`runFrozen`) runs **only while `contract_version` is NULL**; then the
   contract runner; then every frozen id is recorded in `grdb_migrations` (Option B, so an
-  older iOS build runs nothing). `swift run contract-eras --upgrade-copy <backup>` runs it on
-  a copy and prints the counts, checks and timing. `Pack.swift` (`.finch` ZIP;
+  older iOS build runs nothing). When an older finch has opened the ledger (`lowered`),
+  `runAll` first recovers it (`LoweredRecovery.swift`, design §2.6.2): re-converge, re-derive,
+  audit against `last_audit`, and a hold (`FinchStore.liveFileHold`, Upgrade anyway) only on
+  new problems with a step waiting; `stage` runs the import variant. `swift run contract-eras
+  --upgrade-copy <backup>` runs the open path on a copy and prints the counts, checks and
+  timing. `Pack.swift` (`.finch` ZIP;
   snake_case manifest via explicit `CodingKeys`, **never** `.convertFromSnakeCase`),
   `Audit.swift` (10-code ledger sweep, verbatim; `jsNum()` matches JS `Number.toString`
   so `detail` strings compare byte-for-byte), `DownSync.swift` (CloudKit fresh-device

@@ -15,11 +15,11 @@
       "admit": { "admit": true }
     },
     "lowered.sqlite3": {
-      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": "2026-10-19T00:00:01Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": true, "lowered": true },
+      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": "2026-12-16T00:00:00Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": true, "lowered": true },
       "admit": { "admit": true }
     },
     "lowered-pending.sqlite3": {
-      "probe": { "kind": "file", "schema": "2026-10-19T00:00:00Z", "contract": "2026-10-19T00:00:00Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": true },
+      "probe": { "kind": "file", "schema": "2026-12-16T00:00:00Z", "contract": "2026-12-16T00:00:00Z", "floor": "2026-10-19T00:00:00Z", "freshVisit": false, "lowered": true },
       "admit": { "admit": true }
     },
     "pre-double-entry.sqlite3": {

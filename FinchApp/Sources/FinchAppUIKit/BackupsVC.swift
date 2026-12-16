@@ -39,7 +39,8 @@ final class BackupsVC: UIViewController {
     private var busyCopy: String?
     /// Export a copy is building the refused ledger's pack.
     private var exportingRefused = false
-    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused }
+    private var upgrading = false
+    private var isBusy: Bool { restoring != nil || busyCopy != nil || exportingRefused || upgrading }
 
     /// `refused` comes first and only while the version check refuses the ledger on
     /// this device (#892); `keptCopies` comes last and only when a copy exists. The
@@ -47,6 +48,7 @@ final class BackupsVC: UIViewController {
     enum SectionID: Hashable { case refused, device, folder, history, keptCopies }
     /// Export a copy: the refused ledger as it is.
     static let exportRefusedID = "__export_refused__"
+    static let upgradeAnywayID = "__upgrade_anyway__"
 
     private static let latestID = "__latest__"
     private static let backUpNowID = "__back_up_now__"
@@ -117,6 +119,14 @@ final class BackupsVC: UIViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.applySnapshot() }
             .store(in: &cancellables)
+        // Upgrade anyway shows only while the ledger is held, which it or a restore ends.
+        store.$liveFileHold
+            .map { $0 != nil }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.applySnapshot() }
+            .store(in: &cancellables)
     }
 
     // MARK: Collection view
@@ -157,6 +167,18 @@ final class BackupsVC: UIViewController {
             var cfg = cell.defaultContentConfiguration()
 
             switch id {
+            case Self.upgradeAnywayID:
+                cfg.text = RestoreWording.upgradeAnyway
+                cfg.image = UIImage(systemName: "arrow.up.circle")
+                cfg.textProperties.color = self.isBusy ? .tertiaryLabel : .tintColor
+                cell.contentConfiguration = cfg
+                if self.upgrading {
+                    let spinner = UIActivityIndicatorView(style: .medium)
+                    spinner.startAnimating()
+                    cell.accessories = [.customView(configuration: .init(customView: spinner,
+                                                                         placement: .trailing()))]
+                }
+
             case Self.exportRefusedID:
                 cfg.text = RestoreWording.exportRefusedRow
                 cfg.image = UIImage(systemName: "square.and.arrow.up")
@@ -313,7 +335,8 @@ final class BackupsVC: UIViewController {
             case .keptCopies:
                 cfg.text = RestoreWording.keptCopiesFooter
             case .refused:
-                cfg.text = RestoreWording.exportRefusedFooter
+                cfg.text = self.store.liveFileHold.map { RestoreWording.olderVersionHeld(newProblems: $0.newProblems) }
+                    ?? RestoreWording.exportRefusedFooter
             }
             view.contentConfiguration = cfg
         }
@@ -347,7 +370,11 @@ final class BackupsVC: UIViewController {
 
         var snap = NSDiffableDataSourceSnapshot<SectionID, String>()
 
-        if store.liveFileRefusal != nil {
+        if store.liveFileHold != nil {
+            // Held after an older finch changed it (Q12 c): upgrade anyway, or keep a copy.
+            snap.appendSections([.refused])
+            snap.appendItems([Self.upgradeAnywayID, Self.exportRefusedID], toSection: .refused)
+        } else if store.liveFileRefusal != nil {
             snap.appendSections([.refused])
             snap.appendItems([Self.exportRefusedID], toSection: .refused)
         }
@@ -559,6 +586,22 @@ final class BackupsVC: UIViewController {
         }
     }
 
+    // MARK: Upgrade anyway (contract design §2.6.2 step 5)
+
+    /// Keep a copy of the held ledger, then upgrade and open it. The ledger opens with its
+    /// one-time notice; a copy that can't be made leaves it held, and says why.
+    @MainActor private func upgradeAnyway() async {
+        guard !isBusy else { return }
+        upgrading = true
+        applySnapshot()
+        defer { upgrading = false; applySnapshot() }
+        do {
+            try await store.upgradeAnyway()
+        } catch {
+            presentError(error.localizedDescription, title: String(localized: "Data problem"))
+        }
+    }
+
     // MARK: Export a copy (#892)
 
     /// The refused ledger as it is, gated like the Export button: the pack holds the
@@ -644,7 +687,7 @@ extension BackupsVC: UICollectionViewDelegate {
         // Backup rows are INERT — restore and delete are swipe/long-press only, so a
         // stray tap can never start a destructive flow.
         if id == Self.backUpNowID { return !store.ledgers.isEmpty }
-        if id == Self.exportRefusedID { return !isBusy }
+        if id == Self.exportRefusedID || id == Self.upgradeAnywayID { return !isBusy }
         // The folder row is NOT here: its switch is flipped by the switch only, as in
         // Settings.app (see `ToggleAccessory`).
         return id == Self.folderNameID || id == Self.retentionID
@@ -658,6 +701,8 @@ extension BackupsVC: UICollectionViewDelegate {
             Task { await backups.flush() }
         case Self.exportRefusedID:
             Task { await exportRefused() }
+        case Self.upgradeAnywayID:
+            Task { await upgradeAnyway() }
         case Self.folderNameID:
             pickFolder()
         case Self.retentionID:

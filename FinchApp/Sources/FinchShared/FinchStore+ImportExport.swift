@@ -93,17 +93,26 @@ extension FinchStore {
         case .success(.admit): break
         }
 
-        // 3. open staged DB + migrate.
+        // 3. open staged DB + migrate: the import variant, which recovers a pack an
+        //    older finch made from a ledger it lowered (contract design §2.6.3).
         let stagedQueue: DatabaseQueue
         do {
             stagedQueue = try DatabaseQueue(path: extracted.dbPath.path)
-            try Migrations.runAll(on: stagedQueue)
+            try Migrations.runAll(on: stagedQueue, purpose: .import)
+        } catch let tooNew as LoweredRecovery.ImportTooNew {
+            // Last upgraded by a finch newer than this one: this build can't recover it.
+            throw ImportRefused(refusal: .needsNewerApp(floor: tooNew.contractVersion))
         } catch {
             throw PackError.migrationFailed("open+migrate: \(error)")
         }
 
-        // 4. audit. The gate itself is the caller's: a rejected pack is kept.
+        // 4. audit. The gate itself is the caller's: a rejected pack is kept. The
+        //    copy records it (§2.6.2 step 4), Force import or not, with its mirror
+        //    restored and lowered_pending back to 0, so it goes live recovered.
         let problems = try Audit.run(on: stagedQueue)
+        try LoweredRecovery.finish(stagedQueue, now: Migrations.nowISO(),
+                                   problems: problems.map(LoweredRecovery.Problem.init))
+        try? stagedQueue.close()
         staged = true
         return StagedPack(dbPath: extracted.dbPath, attachmentsDir: extracted.attachmentsDir,
                           problems: problems)
@@ -237,6 +246,7 @@ extension FinchStore {
         self.dbQueue = live
         self.liveFileUnopened = false
         self.liveFileRefusal = nil
+        self.liveFileHold = nil
         self.auditProblems = problems
         self.ledgers = (try? Projection.ledgers(dbQueue: live)) ?? []
         // didSet on activeLedgerId re-projects accounts/txns/budgets.
@@ -435,6 +445,10 @@ enum UnopenedCopies {
     static let reasonSuffix = ".reason"
     /// What `<name>.reason` holds for a copy of a ledger a newer finch saved.
     static let needsNewerAppReason = "needs-newer-app"
+    /// What `<name>.reason` holds for the copy "Upgrade anyway" keeps of a held ledger
+    /// (contract design §2.6.2 step 5). Outside the cap too: it may hold the only record of
+    /// the ledger as the older finch left it.
+    static let keptBeforeUpgradeReason = "kept-before-upgrade"
     /// What is stored beside a copy under its name: its sidecars, its receipts and
     /// why it was kept.
     private static let companions = sidecars + [receiptsSuffix, reasonSuffix]
@@ -466,10 +480,19 @@ enum UnopenedCopies {
 
     /// A copy of a ledger a newer finch saved: never pruned.
     static func needsNewerApp(_ name: String, in dir: URL) -> Bool {
+        reason(of: name, in: dir) == needsNewerAppReason
+    }
+
+    /// A copy outside the cap: of a ledger a newer finch saved, or the one Upgrade anyway
+    /// kept. Never pruned; Delete still removes it.
+    static func outsideCap(_ name: String, in dir: URL) -> Bool {
+        [needsNewerAppReason, keptBeforeUpgradeReason].contains(reason(of: name, in: dir))
+    }
+
+    private static func reason(of name: String, in dir: URL) -> String? {
         guard let data = FileManager.default.contents(atPath: dir.appendingPathComponent(name + reasonSuffix).path)
-        else { return false }
+        else { return nil }
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            == needsNewerAppReason
     }
 
     /// A name for a copy made at `date` that no file in `taken` (a copy, a stray
@@ -496,11 +519,14 @@ enum UnopenedCopies {
     /// `sparing` is the copy being restored, if any: it is kept whatever its age, in
     /// place of the oldest of the others, so a failed swap can still be retried from it.
     ///
-    /// `reason`, when given, is written to `<name>.reason`; `needsNewerAppReason`
-    /// takes the copy out of the cap.
+    /// `reason`, when given, is written to `<name>.reason`; `needsNewerAppReason` and
+    /// `keptBeforeUpgradeReason` take the copy out of the cap. `copyingReceipts` copies the
+    /// receipts instead of moving them, for a copy of a ledger that stays live (Upgrade
+    /// anyway).
     @discardableResult
     static func keep(_ live: URL, receipts: URL? = nil, now: Date = Date(),
-                     sparing: String? = nil, reason: String? = nil) throws -> (copy: URL, receipts: URL?) {
+                     sparing: String? = nil, reason: String? = nil,
+                     copyingReceipts: Bool = false) throws -> (copy: URL, receipts: URL?) {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent()
         let name = name(at: now, taken: Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
@@ -514,10 +540,10 @@ enum UnopenedCopies {
             if let reason {
                 try Data(reason.utf8).write(to: dir.appendingPathComponent(name + reasonSuffix))
             }
-            // Last: a move, which the cleanup below can't undo.
+            // Last: a move (a copy for Upgrade anyway), which the cleanup below can't undo.
             if let receipts, fm.fileExists(atPath: receipts.path) {
                 let folder = receiptsFolder(of: name, in: dir)
-                try fm.moveItem(at: receipts, to: folder)
+                if copyingReceipts { try fm.copyItem(at: receipts, to: folder) } else { try fm.moveItem(at: receipts, to: folder) }
                 keptReceipts = folder
             }
         } catch {
@@ -528,9 +554,9 @@ enum UnopenedCopies {
         // can carry later stamps and would otherwise outrank it. Nor is the copy
         // being restored, which takes one of the places left. Nor any copy of a
         // ledger a newer finch saved, which doesn't take a place either.
-        let others = names(in: dir).filter { $0 != name && !needsNewerApp($0, in: dir) }
+        let others = names(in: dir).filter { $0 != name && !outsideCap($0, in: dir) }
         let spared = sparing.flatMap { others.contains($0) ? $0 : nil }
-        let places = keepCount - (needsNewerApp(name, in: dir) ? 0 : 1) - (spared == nil ? 0 : 1)
+        let places = keepCount - (outsideCap(name, in: dir) ? 0 : 1) - (spared == nil ? 0 : 1)
         for old in toPrune(others.filter { $0 != spared }, keep: places) {
             remove(old, in: dir)
         }
@@ -763,7 +789,7 @@ extension FinchStore {
     /// copy shares. Built off the main actor. Only while the ledger is refused: an
     /// open one exports the usual way.
     func refusedLedgerPack() async throws -> Data {
-        guard liveFileRefusal != nil, dbQueue == nil else { throw NotRefused() }
+        guard liveFileRefusal != nil || liveFileHold != nil, dbQueue == nil else { throw NotRefused() }
         let file = liveDBURL
         let attachments = attachmentsRoot
         return try await Task.detached(priority: .userInitiated) {
@@ -783,6 +809,41 @@ extension FinchStore {
 
     /// The ledger isn't refused, so there is no copy to export as it is.
     struct NotRefused: Error {}
+
+    /// "Upgrade anyway" on a held ledger (contract design §2.6.2 step 5, open question 12 c):
+    /// keep a copy of it first, outside the cap of 3, with a copy of its receipts (the
+    /// ledger stays live, so they stay too), then record its problems, run the waiting
+    /// steps and open it. A step that fails leaves it at its last completed step, with the
+    /// copy kept, and the usual "couldn't upgrade" message. Does nothing unless held.
+    func upgradeAnyway() async throws {
+        guard liveFileHold != nil, dbQueue == nil else { return }
+        let live = liveDBURL
+        let receipts = attachmentsRoot
+        let steps = contractSteps
+        // The copy first: without it, nothing is upgraded and the ledger stays held.
+        do {
+            _ = try await Task.detached(priority: .userInitiated) {
+                try UnopenedCopies.keep(live, receipts: receipts, reason: UnopenedCopies.keptBeforeUpgradeReason,
+                                        copyingReceipts: true)
+            }.value
+        } catch {
+            throw UnopenedCopies.CopyFailed(underlying: "\(error)")
+        }
+        let done = try? await Task.detached(priority: .userInitiated) { () throws -> Int in
+            let q = try DatabaseQueue(path: live.path)
+            defer { try? q.close() }
+            return try LoweredRecovery.upgradeAnyway(q, steps: steps, now: Migrations.nowISO()).problemCount
+        }.value
+        liveFileHold = nil
+        liveFileUnopened = false
+        dataError = nil
+        // Opens the upgraded ledger; after a step that failed, the recovery runs it once
+        // more and, failing again, shows the usual "couldn't upgrade" message.
+        bootstrap()
+        guard dbQueue != nil, let done else { return }
+        ledgerNotice = RestoreWording.olderVersionChecked(problems: done)
+        runAuditInBackground()
+    }
 
     func deleteKeptCopy(_ copy: UnopenedCopies.Copy) throws {
         try UnopenedCopies.delete(copy, in: keptCopiesDirectory)

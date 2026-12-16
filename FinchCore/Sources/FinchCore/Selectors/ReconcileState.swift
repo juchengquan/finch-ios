@@ -4,7 +4,10 @@ import Foundation
 public struct ReconcileState: Equatable, Sendable {
     public let clearedBalance: Double
     public let difference: Double      // statementBalance − clearedBalance
-    public let balanced: Bool          // |difference| < 0.005
+    /// |difference| under half the account currency's smallest unit (0.005 for
+    /// dollars, 0.5 for yen) — the line reconcileAccount draws before it posts an
+    /// adjustment (#758).
+    public let balanced: Bool
     public let clearedCount: Int
     public let unclearedCount: Int
     public init(clearedBalance: Double, difference: Double, balanced: Bool, clearedCount: Int, unclearedCount: Int) {
@@ -30,7 +33,7 @@ extension Selectors {
         let clearedBalance = r2(account.balance - uncleared.reduce(0) { $0 + nativeAmt($1) })
         let difference = r2(statementBalance - clearedBalance)
         return ReconcileState(
-            clearedBalance: clearedBalance, difference: difference, balanced: abs(difference) < 0.005,
+            clearedBalance: clearedBalance, difference: difference, balanced: abs(difference) < Currencies.halfMinorUnit(for: account.currency ?? ""),
             clearedCount: cleared.count, unclearedCount: uncleared.count)
     }
 }

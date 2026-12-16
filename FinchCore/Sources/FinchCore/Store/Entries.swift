@@ -43,6 +43,23 @@ public enum Entries {
     /// Half away from zero, the same as the web's `r2` (lib/round.ts) and SQLite ROUND.
     static func r2(_ n: Double) -> Double { (n * 100).rounded() / 100 }
 
+    /// Round to `digits` decimals, half away from zero — `r2`'s rule at any
+    /// precision. For figures printed in a message, so both engines print the
+    /// same digits (`%.Nf` alone rounds halves to even, the web's `toFixed`
+    /// away from zero). Mirror of the web's `roundTo` (frontend/lib/round.ts).
+    static func roundTo(_ n: Double, _ digits: Int) -> Double {
+        var scale = 1.0
+        for _ in 0..<digits { scale *= 10 }
+        let v = (n * scale).rounded() / scale
+        return v == 0 ? 0 : v   // no "-0": the web's twin returns +0 there too
+    }
+
+    /// Half the step `r2` rounds to. A figure the engine rounded with `r2` (every
+    /// converted amount) can be off by this much whatever its currency, so a
+    /// tolerance over converted figures never goes below it. Mirror of the web's
+    /// `R2_TOLERANCE` (frontend/lib/round.ts).
+    static let r2Tolerance = 0.005
+
     /// Counts an entry's spending-category legs: categorised, and not an equity
     /// category — not the opening, adjustment or fx rounding leg. The projection's
     /// rule for a split. Mirrors the web's `SPENDING_CATEGORY_LEGS_SQL`.

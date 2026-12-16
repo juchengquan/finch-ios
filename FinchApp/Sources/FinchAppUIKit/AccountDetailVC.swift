@@ -986,7 +986,7 @@ final class AccountDetailVC: UIViewController {
                                                   statementBalance: stmt)
         reconcileSession.currentBalanceText = recMoney(account.balance)
         reconcileSession.differenceText = recMoney(diff)
-        reconcileSession.isBalanced = abs(diff) < 0.005
+        reconcileSession.isBalanced = abs(diff) < Currencies.halfMinorUnit(for: accountCurrency)
 
         let w = ReconcileMode.window(txns: txns, accountId: account.id,
                                      lastReconciledAt: account.lastReconciledAt,
@@ -1001,7 +1001,7 @@ final class AccountDetailVC: UIViewController {
         // This mode was written after `pendingSplit` landed and filtered `pending` flat,
         // so the two implementations of the same screen disagreed.
         let pending = Selectors.pendingSplit(unreconciled, today: store.wallToday).dueNow
-        switch ReconcileMode.diagnose(difference: diff, tickedRows: ticked,
+        switch ReconcileMode.diagnose(difference: diff, currency: accountCurrency, tickedRows: ticked,
                                       untickedRows: unticked, pendingRows: pending) {
         case .balanced:
             reconcileSession.diagnosisText = nil
@@ -1055,7 +1055,7 @@ final class AccountDetailVC: UIViewController {
         let diff = ReconcileMode.stagedDifference(account: account, txns: txns,
                                                   staged: stagedTicks, unstaged: stagedUnticks,
                                                   statementBalance: stmt)
-        return ReconcileMode.diagnose(difference: diff, tickedRows: [], untickedRows: [], pendingRows: [])
+        return ReconcileMode.diagnose(difference: diff, currency: accountCurrency, tickedRows: [], untickedRows: [], pendingRows: [])
     }
 
     /// One batched write, then the seal — and a short batch refuses to seal

@@ -73,7 +73,12 @@ public enum Transactions {
             if splits.count == 1 { throw I18nError("error.split.minTwo", [:], "Splits require at least two rows") }
             let totalBase = abs(acctBase)
             let splitTotal = splits.reduce(0.0) { $0 + abs($1.amount) }
-            if splitTotal > 0 && abs(splitTotal - totalBase) > 0.005 * Double(splits.count) {
+            // Half the ledger base's smallest unit per split (#758) — the splits
+            // and the total are base amounts.
+            let base = try String.fetchOne(db, sql: "SELECT l.base_currency FROM ledgers l JOIN entries e ON e.ledger_id = l.id WHERE e.id = ?",
+                                           arguments: [entryId]) ?? "USD"
+            let tolerance = Currencies.halfMinorUnit(for: base)
+            if splitTotal > 0 && abs(splitTotal - totalBase) > tolerance * Double(splits.count) {
                 throw I18nError("error.split.sumMismatch", [:], "Split amounts must sum to the transaction total")
             }
             let baseRatio = splitTotal > 0 ? totalBase / splitTotal : 1
@@ -119,9 +124,11 @@ public enum Transactions {
             throw I18nError("error.reconcile.timeFormat", [:], "statementTime must be HH:mm")
         }
         if a.postAdjustment == true {
-            guard let ledgerId = try String.fetchOne(db, sql: "SELECT ledger_id FROM accounts WHERE id = ?", arguments: [a.accountId]) else {
+            guard let acct = try Row.fetchOne(db, sql: "SELECT ledger_id, currency FROM accounts WHERE id = ?", arguments: [a.accountId]) else {
                 throw I18nError("error.notFound.account", [:], "Account not found")
             }
+            let ledgerId: String = acct["ledger_id"]
+            let accountCurrency: String = acct["currency"]
             let cleared = Entries.r2(try Double.fetchOne(db, sql: """
                 SELECT COALESCE(SUM(p.amount), 0) FROM postings p JOIN entries e ON e.id = p.entry_id
                  WHERE p.account_id = ? AND e.status = 'confirmed' AND p.cleared_at IS NOT NULL
@@ -129,8 +136,11 @@ public enum Transactions {
             let delta = Entries.r2(a.statementBalance - cleared)
             // The adjustment is dated to the statement, so it is timed to it too —
             // without a time it sinks to the bottom of that day's feed, below
-            // transactions it was posted to account for.
-            if abs(delta) >= 0.005, let adjEntryId = try Entries.postAdjustment(db, ledgerId: ledgerId, accountId: a.accountId, delta: delta, date: statementDate, time: statementTime, source: "reconcile") {
+            // transactions it was posted to account for. The gap is in the account's
+            // currency, so it counts once it reaches half that currency's smallest
+            // unit (#758): a yen account carrying a sub-yen remainder from a
+            // converted purchase is not off its statement.
+            if abs(delta) >= Currencies.halfMinorUnit(for: accountCurrency), let adjEntryId = try Entries.postAdjustment(db, ledgerId: ledgerId, accountId: a.accountId, delta: delta, date: statementDate, time: statementTime, source: "reconcile") {
                 try db.execute(sql: "UPDATE postings SET cleared_at = datetime('now') WHERE entry_id = ? AND account_id IS NOT NULL", arguments: [adjEntryId])
             }
         }
@@ -323,26 +333,36 @@ public enum Transactions {
             // reconciles exactly, within the penny tolerance the double rounding needs.
             let base = try String.fetchOne(db, sql: "SELECT base_currency FROM ledgers WHERE id = ?", arguments: [a.ledgerId]) ?? "USD"
             var totalBase = 0.0
+            var converted = false
             for s in shares {
                 guard let ccy = try String.fetchOne(db, sql: "SELECT currency FROM accounts WHERE id = ?", arguments: [s.accountId]) else {
                     throw I18nError("error.notFound.account", [:], "Account not found")
                 }
+                if ccy != base { converted = true }
                 totalBase += try Entries.convertToBase(db, s.amount, ccy, base, a.date).amountBase
             }
             // With no single account there is no account currency to default to, so an
             // omitted `currency` means the amount is already in the ledger base. The Add
             // sheet sends `currency` explicitly for a split.
-            let statedBase = try Entries.convertToBase(db, a.amount, a.currency ?? base, base, a.date).amountBase
-            // convertToBase rounds to 2dp, so totalBase and statedBase are each a sum of
-            // independently-rounded cents — a flat 0.005 demands EXACT cent equality across
-            // N+1 roundings (N shares + the stated total), which a valid split can miss by a
-            // cent (e.g. 10.01 + 19.59 EUR @ 1.087 rounds to 10.88 + 21.29 = 32.17, but the
-            // combined 29.60 EUR rounds to 32.18 — one cent apart, both correct). Scale the
-            // tolerance by the number of independent roundings involved.
-            guard abs(totalBase - statedBase) < 0.005 * Double(shares.count + 1) else {
-                throw I18nError("error.split.accountsMismatch",
-                                ["total": String(format: "%.2f", totalBase), "amount": String(format: "%.2f", statedBase)],
-                                "The account amounts add up to \(totalBase), not \(statedBase)")
+            let statedCurrency = a.currency ?? base
+            if statedCurrency != base { converted = true }
+            let statedBase = try Entries.convertToBase(db, a.amount, statedCurrency, base, a.date).amountBase
+            // totalBase and statedBase are N+1 figures (N shares + the stated total), each
+            // allowed half the base currency's smallest unit (#758). A converted figure was
+            // rounded to the cent by convertToBase, so it can be a cent out however fine the
+            // currency (e.g. 10.01 + 19.59 EUR @ 1.087 rounds to 10.88 + 21.29 = 32.17, but
+            // the combined 29.60 EUR rounds to 32.18 — one cent apart, both correct): once
+            // anything was converted, a figure's allowance is never under half a cent.
+            let perFigure = converted
+                ? max(Currencies.halfMinorUnit(for: base), Entries.r2Tolerance)
+                : Currencies.halfMinorUnit(for: base)
+            guard abs(totalBase - statedBase) < perFigure * Double(shares.count + 1) else {
+                // Rounded with the engine's rule first, so both engines print the same digits.
+                let digits = Currencies.minorUnits(for: base)
+                let total = String(format: "%.\(digits)f", Entries.roundTo(totalBase, digits))
+                let stated = String(format: "%.\(digits)f", Entries.roundTo(statedBase, digits))
+                throw I18nError("error.split.accountsMismatch", ["total": total, "amount": stated],
+                                "The account amounts add up to \(total), not \(stated)")
             }
             let eid = try Entries.postEntry(db, Entries.NewEntry(
                 ledgerId: a.ledgerId, date: a.date, time: a.time, description: a.merchant, kind: kind,

@@ -78,25 +78,34 @@ final class ReconcileModeTests: XCTestCase {
     // MARK: diagnosis
 
     func test_diagnose_balanced() {
-        XCTAssertEqual(ReconcileMode.diagnose(difference: 0, tickedRows: [], untickedRows: [], pendingRows: []),
+        XCTAssertEqual(ReconcileMode.diagnose(difference: 0, currency: "USD", tickedRows: [], untickedRows: [], pendingRows: []),
                        .balanced)
+    }
+
+    /// Half the account currency's smallest unit (#758): 0.3 is balanced in yen,
+    /// not in dollars.
+    func test_diagnose_balanced_follows_the_account_currency() {
+        XCTAssertEqual(ReconcileMode.diagnose(difference: 0.3, currency: "JPY", tickedRows: [], untickedRows: [], pendingRows: []),
+                       .balanced)
+        XCTAssertNotEqual(ReconcileMode.diagnose(difference: 0.3, currency: "USD", tickedRows: [], untickedRows: [], pendingRows: []),
+                          .balanced)
     }
 
     func test_diagnose_positive_matches_a_ticked_row() {
         let ticked = [tx("hit", date: "2026-07-10", amount: -42.10),
                       tx("other", date: "2026-07-11", amount: -7)]
-        XCTAssertEqual(ReconcileMode.diagnose(difference: 42.10, tickedRows: ticked,
+        XCTAssertEqual(ReconcileMode.diagnose(difference: 42.10, currency: "USD", tickedRows: ticked,
                                               untickedRows: [], pendingRows: []),
                        .tickedTooMuch(matchId: "hit"))
     }
 
     func test_diagnose_negative_matches_unticked_then_pending() {
         let unticked = [tx("cold", date: "2026-07-10", amount: -42.10)]
-        XCTAssertEqual(ReconcileMode.diagnose(difference: -42.10, tickedRows: [],
+        XCTAssertEqual(ReconcileMode.diagnose(difference: -42.10, currency: "USD", tickedRows: [],
                                               untickedRows: unticked, pendingRows: []),
                        .missingFromFinch(matchId: "cold", addAmount: -42.10))
         let pending = [tx("maybe", date: "2026-07-10", amount: -42.10, pending: true)]
-        XCTAssertEqual(ReconcileMode.diagnose(difference: -42.10, tickedRows: [],
+        XCTAssertEqual(ReconcileMode.diagnose(difference: -42.10, currency: "USD", tickedRows: [],
                                               untickedRows: [], pendingRows: pending),
                        .missingFromFinch(matchId: "maybe", addAmount: -42.10),
                        "pending rows are candidates — confirming one closes the gap")
@@ -107,7 +116,7 @@ final class ReconcileModeTests: XCTestCase {
         // pair matching because accepting it records two false clearings.
         let unticked = [tx("p1", date: "2026-07-10", amount: -20),
                         tx("p2", date: "2026-07-11", amount: -20)]
-        XCTAssertEqual(ReconcileMode.diagnose(difference: -40, tickedRows: [],
+        XCTAssertEqual(ReconcileMode.diagnose(difference: -40, currency: "USD", tickedRows: [],
                                               untickedRows: unticked, pendingRows: []),
                        .missingFromFinch(matchId: nil, addAmount: -40))
     }

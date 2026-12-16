@@ -59,14 +59,16 @@ public enum ReconcileMode {
         case missingFromFinch(matchId: String?, addAmount: Double)
     }
 
-    public static func diagnose(difference: Double,
+    /// `currency` is the account's: the difference is balanced under half its
+    /// smallest unit, the line reconcileAccount and `reconcileState` draw (#758).
+    public static func diagnose(difference: Double, currency: String,
                                 tickedRows: [Tx], untickedRows: [Tx],
                                 pendingRows: [Tx]) -> Diagnosis {
+        if abs(difference) < Currencies.halfMinorUnit(for: currency) { return .balanced }
         // Exact single-amount match only — pair/fuzzy matching is REJECTED (see
         // the Aug 3 doc: round amounts collide, and a coincidental pair records
         // two false clearings). eps matches the engine's r2 cent-rounding.
         let eps = 0.005
-        if abs(difference) < eps { return .balanced }
         let target = abs(difference)
         let matches: (Tx) -> Bool = { abs(abs($0.accountCurrencyAmount) - target) < eps }
         if difference > 0 {

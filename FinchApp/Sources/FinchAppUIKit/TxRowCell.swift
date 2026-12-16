@@ -38,13 +38,33 @@ import FinchCore
 /// treated the symptom and missed frames; a row that never paints a highlight has
 /// nothing to leave behind.
 ///
-/// Selection is left alone: these rows are only selectable in the split shell's
-/// column mode, where `onSelect` is non-nil, and that state still resolves normally.
+/// Pinned means selection cannot show either, so this is for rows that are never
+/// selected. The split shell's column (`onSelect` non-nil) keeps a selected row and
+/// uses `txRowColumnBackground` instead.
 func txRowBackground() -> UIBackgroundConfiguration {
     var bg = UIBackgroundConfiguration.listGroupedCell()
     bg.backgroundColor = .secondarySystemGroupedBackground
     bg.backgroundColorTransformer = nil
     return bg
+}
+
+/// The iPad column's transaction-row background: it follows SELECTION and ignores
+/// HIGHLIGHT (#711).
+///
+/// `txRowBackground()` above cannot serve the column. It pins the background by
+/// dropping the colour transformer, and that same transformer is what draws the
+/// selected tint — the column's selected row is the state of the detail column beside
+/// it, so it has to look selected. This resolves the system background for the cell's
+/// state with the highlight taken out: selection renders exactly as the system draws
+/// it, and a moved row has no highlight to carry.
+///
+/// `base` is the cell's own default background in the app (`applyColumnBackground`),
+/// so a plain or selected row looks exactly as it did before this change.
+func txRowColumnBackground(_ base: UIBackgroundConfiguration = .listGroupedCell(),
+                           for state: UICellConfigurationState) -> UIBackgroundConfiguration {
+    var state = state
+    state.isHighlighted = false
+    return base.updated(for: state)
 }
 
 enum TxRowCell {
@@ -98,6 +118,31 @@ enum TxRowCell {
         // SwiftUI `List` row's, which would leave the row tall even with the right
         // content in it. Tuned against the measured 52.0pt reference.
         .margins(.vertical, 7)
+    }
+
+    /// Give a column-mode row `txRowColumnBackground`, re-resolved on every state change.
+    ///
+    /// Automatic background updates go off: left on, UIKit runs its own state update on
+    /// the configuration set here and puts the highlight straight back (measured — the
+    /// wiring test fails without this line). The handler is then the only thing that
+    /// resolves the background.
+    ///
+    /// The cell registration that calls this also dequeues the feed's picker, chips and
+    /// bars, so it must call `resetColumnBackground` on every cell first — a reused cell
+    /// would otherwise keep this handler and repaint a `.clear()` row as a card.
+    static func applyColumnBackground(_ cell: UICollectionViewListCell) {
+        cell.automaticallyUpdatesBackgroundConfiguration = false
+        cell.configurationUpdateHandler = { cell, state in
+            cell.backgroundConfiguration = txRowColumnBackground(cell.defaultBackgroundConfiguration(), for: state)
+        }
+        cell.backgroundConfiguration = txRowColumnBackground(cell.defaultBackgroundConfiguration(),
+                                                             for: cell.configurationState)
+    }
+
+    /// Undo `applyColumnBackground`, back to UIKit's defaults for both settings it changes.
+    static func resetColumnBackground(_ cell: UICollectionViewListCell) {
+        cell.configurationUpdateHandler = nil
+        cell.automaticallyUpdatesBackgroundConfiguration = true
     }
 
 }

@@ -255,6 +255,10 @@ final class ActivityFeedVC: UIViewController {
     private func configureDataSource() {
         let cell = UICollectionView.CellRegistration<UICollectionViewListCell, String> { [weak self] cell, _, id in
             guard let self else { return }
+            // One registration serves every row kind, so a cell that was a column-mode
+            // transaction row may come back as the picker or a bar. Only tx rows keep
+            // the column background's handler (#711).
+            TxRowCell.resetColumnBackground(cell)
             if id == Self.loadingID {
                 TxnsLoadingCell.configure(cell)
                 return
@@ -349,7 +353,13 @@ final class ActivityFeedVC: UIViewController {
             // once per day-run, which also swallowed the TIME — several transactions
             // on one day rendered as identical rows with no way to tell them apart or
             // order them. Every other screen already showed all of them.
+            //
+            // Neither background paints a highlight: a tapped swipe action highlights
+            // the cell, diffable moves that cell, and the grey would arrive with it
+            // (#702). The column's must still show selection, so it gets the
+            // state-following one (#711).
             if self.onSelect == nil { cell.backgroundConfiguration = txRowBackground() }
+            else { TxRowCell.applyColumnBackground(cell) }
             TxRowCell.configure(cell, tx: tx, store: self.store,
                                 showRunningBalance: false,
                                 onPreviewReceipt: self.isSelecting ? nil
@@ -898,9 +908,25 @@ extension ActivityFeedVC {
         return rest.isActive || !savedSearches.all(ledgerId: store.activeLedgerId).isEmpty
     }
 
-    private func toggleReviewQueue() {
+    /// Internal, not private, so a test can bring the review bar up the way the chip does.
+    func toggleReviewQueue() {
         filter.status = inReview ? nil : ReviewQueue.status
         applySnapshot()
+    }
+
+    /// What sits at an index path, read from the data source. Internal for tests that
+    /// pick cells by what they ARE — a transaction, the mode picker, the review bar —
+    /// rather than by how they happen to be drawn.
+    enum RowKind: Equatable { case transaction, modePicker, reviewBar, other }
+
+    func rowKind(at ip: IndexPath) -> RowKind? {
+        guard let id = dataSource?.itemIdentifier(for: ip) else { return nil }
+        if txByID[id] != nil { return .transaction }
+        switch id {
+        case Self.modePickerID: return .modePicker
+        case Self.reviewBarID, Self.reviewEmptyID: return .reviewBar
+        default: return .other
+        }
     }
 
     /// The bar ("N to review · Mark all reviewed") and the cleared state share one

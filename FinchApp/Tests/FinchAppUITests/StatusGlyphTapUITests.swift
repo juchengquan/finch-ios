@@ -46,7 +46,7 @@ final class StatusGlyphTapUITests: XCTestCase {
         let header = pendingHeader()
         XCTAssertNotNil(header, "no \"To confirm\" bucket — the seed has no pending rows")
 
-        tapGlyphOfFirstConfirmedRow()
+        app.tapStatusGlyphOfFirstConfirmedRow()
 
         let after = waitForChange(from: header) { self.pendingHeader() }
         XCTAssertNotEqual(after, header,
@@ -71,40 +71,5 @@ final class StatusGlyphTapUITests: XCTestCase {
             now = read()
         }
         return now
-    }
-
-    // MARK: Driving it
-
-    /// Tap the leading glyph of the first row under the "Transactions" section — a
-    /// CONFIRMED row, so the tap moves it INTO the bucket and the count rises.
-    ///
-    /// Moving a row in rather than out matters: with this seed a category can hold a
-    /// single pending row, and confirming the last one empties the section, which
-    /// removes it and its header entirely. That looks correct however the code behaves.
-    private func tapGlyphOfFirstConfirmedRow() {
-        // The account detail groups by MONTH — there is no "Transactions" section header
-        // here, that one belongs to the category/tag screens. Anchor on the first month
-        // header and take the row under it: the pending bucket is pinned above every
-        // month, so that row is confirmed, and it sits mid-screen.
-        //
-        // NOT the last row. `isHittable` is true for the row at the bottom of the list,
-        // but the floating tab bar overlaps it, so the tap lands on the tab bar and
-        // nothing happens — silently, because the count simply does not change.
-        let months = app.staticTexts.matching(
-            NSPredicate(format: "label MATCHES %@", "^[A-Za-z]+ [0-9]{4}$")).allElementsBoundByIndex
-        guard let month = months.min(by: { $0.frame.minY < $1.frame.minY }) else {
-            return XCTFail("no month header on the account detail")
-        }
-        let rows = app.cells.allElementsBoundByIndex.filter(\.isHittable)
-        guard let row = rows.first(where: { $0.frame.minY > month.frame.minY }) else {
-            return XCTFail("no confirmed row under the first month header")
-        }
-        // 10.5% from the leading edge. MEASURED, not estimated: the glyph's tinted
-        // pixels span 8.2%–13.0% of the screen width on this row, because the cell
-        // spans the full width and the inset-grouped card sits inside it. A first
-        // attempt at 6% — reasoning from "22pt glyph in a 390pt row" — landed in the
-        // margin, and the row-does-not-open-the-editor assertion PASSED anyway, because
-        // a tap that hits nothing opens no sheet either. A miss is silent here.
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.5)).tap()
     }
 }

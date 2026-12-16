@@ -132,6 +132,38 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
         Task { try? await center.setBadgeCount(0) }
     }
 
+    /// `-disableNotifications YES`, the UI tests' flag: nothing is scheduled and nothing
+    /// is shown, whichever path asks. The launch sequence skipped only the prompt and its
+    /// own planner, yet flagged launches still scheduled alerts a few seconds in, and every
+    /// write re-planned too. The banners came down over the Add sheet's Cancel and Save,
+    /// and a tapped Cancel opened the banner instead (#899). Read from the flag itself,
+    /// not set during launch: `willPresent` is nonisolated, and a write can re-plan at
+    /// any point.
+    nonisolated static var isSilencedForUITests: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "disableNotifications")
+        #else
+        false
+        #endif
+    }
+
+    #if DEBUG
+    /// Withdraw what an earlier launch without the flag left behind: a plan made by the
+    /// hosted unit tests' launch, or by a run by hand, fires into whichever UI test is
+    /// on screen when its trigger comes up.
+    func withdrawAllForUITests() {
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+    #endif
+
+    /// Every request goes through here, so the UI-test flag covers each path that
+    /// schedules: the planner, a refusal, a snooze.
+    private func add(_ request: UNNotificationRequest) async {
+        guard !Self.isSilencedForUITests else { return }
+        try? await center.add(request)
+    }
+
     public func requestPermissionIfNeeded() async {
         let settings = await center.notificationSettings()
         if settings.authorizationStatus == .notDetermined {
@@ -231,7 +263,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
                         dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when),
                         repeats: false)
             }
-            try? await center.add(UNNotificationRequest(identifier: p.id, content: Self.content(for: p), trigger: trigger))
+            await add(UNNotificationRequest(identifier: p.id, content: Self.content(for: p), trigger: trigger))
             // The digest repeats on a calendar trigger — recording it as fired
             // would suppress every future week.
             if p.kind != .weeklyDigest { NotificationState.fired.insert(p.id) }
@@ -286,7 +318,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
             : UNCalendarNotificationTrigger(
                 dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when),
                 repeats: false)
-        try? await center.add(UNNotificationRequest(
+        await add(UNNotificationRequest(
             identifier: NotificationPlanner.unplannedPrefix + id, content: content, trigger: trigger))
     }
 
@@ -375,9 +407,13 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
 
     // MARK: UNUserNotificationCenterDelegate
 
+    /// Under the UI-test flag, nothing: one already on its way when the app launched
+    /// (before `withdrawAllForUITests` ran) would otherwise still come down in front.
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter,
                                                    willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+        -> UNNotificationPresentationOptions {
+        Self.isSilencedForUITests ? [] : [.banner, .list, .sound]
+    }
 
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter,
                                                    didReceive response: UNNotificationResponse) async {
@@ -535,7 +571,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
         if let occurrence { info["occurrence"] = occurrence }   // so the snoozed one's Confirm still names it
         content.userInfo = info
 
-        try? await center.add(UNNotificationRequest(
+        await add(UNNotificationRequest(
             identifier: id, content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: Self.snoozeInterval, repeats: false)))
     }

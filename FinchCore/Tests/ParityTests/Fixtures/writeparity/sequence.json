@@ -1186,6 +1186,87 @@
         "date": "2026-06-06",
         "skipRules": true
       }
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "a1",
+        "toAccountId": "a2",
+        "fromAmount": 10.004,
+        "toAmount": 10.006,
+        "date": "2026-06-08"
+      },
+      "expectError": "error.transfer.sameCurrencyMismatch"
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "a1",
+        "toAccountId": "a2",
+        "fromAmount": 10,
+        "toAmount": 10.004,
+        "date": "2026-06-08"
+      }
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "a1",
+        "toAccountId": "a2",
+        "fromAmount": 3,
+        "date": "2026-06-08"
+      }
+    },
+    {
+      "action": "updateTransfer",
+      "args": {
+        "id": "$lastAccountPosting",
+        "patch": {
+          "fromAmount": 0.105
+        }
+      }
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "d1",
+        "toAccountId": "d2",
+        "fromAmount": 1.234,
+        "toAmount": 1.23,
+        "date": "2026-06-08"
+      },
+      "expectError": "error.transfer.sameCurrencyMismatch"
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "d1",
+        "toAccountId": "d2",
+        "fromAmount": 1.234,
+        "toAmount": 1.234,
+        "date": "2026-06-08"
+      }
+    },
+    {
+      "action": "updateTransfer",
+      "args": {
+        "id": "$lastAccountPosting",
+        "patch": {
+          "fromAmount": 1.234,
+          "toAmount": 1.23
+        }
+      },
+      "expectError": "error.transfer.sameCurrencyMismatch"
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "du1",
+        "toAccountId": "du2",
+        "fromAmount": 10,
+        "toAmount": 10.004,
+        "date": "2026-06-08"
+      }
     }
   ],
   "expected": {
@@ -3006,6 +3087,182 @@
         ]
       },
       {
+        "ledger_id": "personal",
+        "date": "2026-06-08",
+        "time": null,
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a1",
+            "category_id": null,
+            "amount": "-0.110000",
+            "currency": "USD",
+            "amount_base": "-0.100000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to Savings",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "0.110000",
+            "currency": "USD",
+            "amount_base": "0.100000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from Checking",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "personal",
+        "date": "2026-06-08",
+        "time": null,
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a1",
+            "category_id": null,
+            "amount": "-10.000000",
+            "currency": "USD",
+            "amount_base": "-9.090000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to Savings",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "10.000000",
+            "currency": "USD",
+            "amount_base": "9.090000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from Checking",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-08",
+        "time": null,
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d1",
+            "category_id": null,
+            "amount": "-1.234000",
+            "currency": "BHD",
+            "amount_base": "-1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to d2",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "1.234000",
+            "currency": "BHD",
+            "amount_base": "1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from d1",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-08",
+        "time": null,
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "du1",
+            "category_id": null,
+            "amount": "-10.000000",
+            "currency": "USD",
+            "amount_base": "-3.774000",
+            "exchange_rate": "0.377358",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to du2",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "du2",
+            "category_id": null,
+            "amount": "10.000000",
+            "currency": "USD",
+            "amount_base": "3.774000",
+            "exchange_rate": "0.377358",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from du1",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
         "ledger_id": "dinar",
         "date": "2026-06-30",
         "time": null,
@@ -3136,7 +3393,7 @@
         "name": "Checking",
         "type": "cash",
         "currency": "USD",
-        "current_balance": "-5494.830000",
+        "current_balance": "-5504.940000",
         "sort_order": 3,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -3150,7 +3407,7 @@
         "name": "Savings",
         "type": "savings",
         "currency": "USD",
-        "current_balance": "4050.000000",
+        "current_balance": "4060.110000",
         "sort_order": 1,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -3206,7 +3463,7 @@
         "name": "d1",
         "type": "cash",
         "currency": "BHD",
-        "current_balance": "-5.555000",
+        "current_balance": "-6.789000",
         "sort_order": 0,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -3220,7 +3477,7 @@
         "name": "d2",
         "type": "cash",
         "currency": "BHD",
-        "current_balance": "-10.878000",
+        "current_balance": "-9.644000",
         "sort_order": 1,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -3234,7 +3491,7 @@
         "name": "du1",
         "type": "cash",
         "currency": "USD",
-        "current_balance": "-20.010000",
+        "current_balance": "-30.010000",
         "sort_order": 2,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -3248,7 +3505,7 @@
         "name": "du2",
         "type": "cash",
         "currency": "USD",
-        "current_balance": "-19.010000",
+        "current_balance": "-9.010000",
         "sort_order": 3,
         "include_in_net_worth": 1,
         "is_active": 1,

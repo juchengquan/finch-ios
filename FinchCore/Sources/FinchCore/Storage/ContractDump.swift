@@ -73,11 +73,14 @@ public enum ContractDump {
     /// Re-derive what old code may have left wrong (§2.6.2 step 2): cached balances, the
     /// full-text index, and `pending_kind` with `:today` from `now`. The web runs the same
     /// statements (`REDERIVE_SQL`).
+    /// The balance goes to the precision the cache keeps: 3 decimals for a
+    /// 3-decimal currency, 2 otherwise (#926), so a recovered dinar balance keeps
+    /// its fils.
     public static let rederiveSQL = [
         """
         UPDATE accounts SET current_balance = ROUND(COALESCE((
            SELECT SUM(p.amount) FROM postings p JOIN entries e ON e.id = p.entry_id
-            WHERE p.account_id = accounts.id AND e.status = 'confirmed'), 0), 2)
+            WHERE p.account_id = accounts.id AND e.status = 'confirmed'), 0), \(Currencies.balanceDigitsSQL("accounts.currency")))
         """,
         "DELETE FROM entries_fts",
         """

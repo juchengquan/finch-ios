@@ -127,11 +127,11 @@ final class MinorUnitToleranceTests: XCTestCase {
         XCTAssertEqual(e?.params, ["total": "-10.002", "amount": "-10.000"])
     }
 
-    /// Each converted share is rounded to the cent (the engine's r2), so the
-    /// shares and the stated total can disagree by a cent while both are right:
-    /// $10.00 → 3.77 BHD and $19.01 → 7.17 BHD make 10.94, but $29.01 → 10.95.
-    /// Half a fils per figure would refuse it; a converted figure keeps the cent.
-    func test_dinar_accounts_split_paid_in_dollars_keeps_the_cent() throws {
+    /// Each converted figure is rounded to the fils (#926), so the shares and the
+    /// stated total can disagree by a fils while both are right: $10.00 → 3.774
+    /// BHD and $19.01 → 7.174 BHD make 10.948, but $29.01 → 10.947. Each figure
+    /// is at most half a fils out, so half a fils per figure accepts it.
+    func test_dinar_accounts_split_paid_in_dollars_is_accepted() throws {
         let q = try db()
         try Apply.apply(dbQueue: q, action: "setExchangeRate", args: Args([
             "date": .string("2026-04-01"), "currency": .string("BHD"), "rate": .double(2.65)]))
@@ -139,13 +139,17 @@ final class MinorUnitToleranceTests: XCTestCase {
     }
 
     /// Both shares are dinar (not converted); only the stated $29.01 is, and it
-    /// rounds to 10.95 BHD on conversion. The shares make 10.945, half a cent
-    /// off: inside the cent floor (0.005 × 3), far outside half a fils × 3.
-    func test_dinar_accounts_split_with_a_dollar_total_keeps_the_cent() throws {
+    /// converts to 10.947 BHD (#926; it used to round to 10.95, and a converted
+    /// figure kept a half-cent allowance, #758's decision 1). Shares of 10.945 are
+    /// two fils off, past half a fils × 3, and refused; shares of 10.947 pass.
+    func test_dinar_accounts_split_with_a_dollar_total_is_held_to_the_fils() throws {
         let q = try db()
         try Apply.apply(dbQueue: q, action: "setExchangeRate", args: Args([
             "date": .string("2026-04-01"), "currency": .string("BHD"), "rate": .double(2.65)]))
-        XCTAssertNil(errorOf { try tender(q, "dinar", -29.01, "USD", [("dinar-1", -3.77), ("dinar-2", -7.175)]) })
+        let e = errorOf { try tender(q, "dinar", -29.01, "USD", [("dinar-1", -3.77), ("dinar-2", -7.175)]) }
+        XCTAssertEqual(e?.code, "error.split.accountsMismatch")
+        XCTAssertEqual(e?.params, ["total": "-10.945", "amount": "-10.947"])
+        XCTAssertNil(errorOf { try tender(q, "dinar", -29.01, "USD", [("dinar-1", -3.772), ("dinar-2", -7.175)]) })
     }
 
     /// 1.5 off is exactly half a yen × 3, so it is refused; the -998.5 total

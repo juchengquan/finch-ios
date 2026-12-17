@@ -110,11 +110,11 @@ final class LegMetadataTests: XCTestCase {
     }
 
     func test_scaleSplitLegs() {
-        XCTAssertEqual(Transactions.scaleSplitLegs([60, 40], 120), [72, 48])
-        let thirds = Transactions.scaleSplitLegs([1, 1, 1], 10)
+        XCTAssertEqual(Transactions.scaleSplitLegs([60, 40], 120, currency: "USD"), [72, 48])
+        let thirds = Transactions.scaleSplitLegs([1, 1, 1], 10, currency: "USD")
         XCTAssertEqual(thirds.reduce(0, +), 10, accuracy: 1e-9)
         XCTAssertEqual(thirds.filter { $0 == 3.33 }.count, 2)
-        XCTAssertEqual(Transactions.scaleSplitLegs([0, 0], 5), [5, 0])
+        XCTAssertEqual(Transactions.scaleSplitLegs([0, 0], 5, currency: "USD"), [5, 0])
     }
 
     func test_setTransactionSplits_preservesClearedAt() throws {

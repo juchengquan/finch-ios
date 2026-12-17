@@ -108,7 +108,8 @@ public enum Interledger {
         return try Entries.postEntry(db, Entries.NewEntry(
             ledgerId: side.ledgerId, date: a.date, time: a.time,
             description: label(partner), kind: .interledger, status: status,
-            legs: [.account(Entries.AccountLeg(accountId: side.accountId, amount: Entries.r2(amount)))],
+            legs: [.account(Entries.AccountLeg(accountId: side.accountId,
+                                               amount: Currencies.roundToMinorUnits(amount, for: side.currency)))],
             autoBalance: .category(category), notes: a.note, skipRules: true))
     }
 
@@ -186,12 +187,14 @@ public enum Interledger {
                 throw I18nError("error.transfer.receivedGt0", [:], "Received amount must be greater than 0")
             }
         } else {
-            newTo = oldFrom > 0 ? Entries.r2(newFrom * oldTo / oldFrom) : oldTo
+            newTo = oldFrom > 0 ? Currencies.roundToMinorUnits(newFrom * oldTo / oldFrom, for: inc.currency) : oldTo
         }
 
-        for (half, signed) in [(out, Entries.r2(-newFrom)), (inc, Entries.r2(newTo))] {
+        // Each half in its own account's currency, to that currency's precision (#926).
+        for (half, signed) in [(out, Currencies.roundToMinorUnits(-newFrom, for: out.currency)),
+                               (inc, Currencies.roundToMinorUnits(newTo, for: inc.currency))] {
             var patch = Entries.EntryPatch()
-            if signed != Entries.r2(half.amount) {
+            if signed != Currencies.roundToMinorUnits(half.amount, for: half.currency) {
                 let date = a.date ?? half.date
                 let base = try String.fetchOne(db, sql: "SELECT base_currency FROM ledgers WHERE id = ?",
                                                arguments: [half.ledgerId]) ?? half.currency

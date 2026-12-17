@@ -86,7 +86,7 @@ extension Selectors {
             if by[mo] == nil { continue }
             by[mo]! += -t.amount
         }
-        return months.map { MonthlyPoint(m: label($0), v: r2(by[$0] ?? 0)) }
+        return months.map { MonthlyPoint(m: label($0), v: Currencies.roundSum(by[$0] ?? 0)) }
     }
 
     /// Daily expense totals (positive) for the N days ending at endDate, oldest
@@ -108,7 +108,7 @@ extension Selectors {
             if by[t.date] == nil { continue }
             by[t.date]! += -t.amount
         }
-        return keys.map { DailyPoint(date: $0, value: r2(by[$0] ?? 0)) }
+        return keys.map { DailyPoint(date: $0, value: Currencies.roundSum(by[$0] ?? 0)) }
     }
 
     /// Income / expense totals per month (both positive). Refund nets into expense.
@@ -127,7 +127,7 @@ extension Selectors {
             if inc[mo] == nil { continue }
             if k == "income" { inc[mo]! += t.amount } else { exp[mo]! += -t.amount }
         }
-        return months.map { CashflowPoint(m: label($0), inc: r2(inc[$0] ?? 0), exp: r2(exp[$0] ?? 0)) }
+        return months.map { CashflowPoint(m: label($0), inc: Currencies.roundSum(inc[$0] ?? 0), exp: Currencies.roundSum(exp[$0] ?? 0)) }
     }
 
     /// Top categories by absolute month-over-month spend delta. `a` = prev month,
@@ -141,8 +141,8 @@ extension Selectors {
         let nameById = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
         var seen = Set(cur.keys); seen.formUnion(prv.keys)
         let deltas = seen.map { id -> CategoryDelta in
-            let a = r2(prv[id] ?? 0)
-            let b = r2(cur[id] ?? 0)
+            let a = Currencies.roundSum(prv[id] ?? 0)
+            let b = Currencies.roundSum(cur[id] ?? 0)
             let d = a > 0 ? Int(((b - a) / a * 100).rounded()) : (b > 0 ? 100 : 0)
             return CategoryDelta(name: nameById[id] ?? id, a: a, b: b, d: d)
         }

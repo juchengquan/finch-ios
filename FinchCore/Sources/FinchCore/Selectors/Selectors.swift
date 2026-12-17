@@ -162,7 +162,7 @@ public enum Selectors {
         }
         return totals.values
             .filter { $0.total > 0 }
-            .map { MerchantSpend(name: $0.name, total: r2($0.total)) }
+            .map { MerchantSpend(name: $0.name, total: Currencies.roundSum($0.total)) }
             .sorted { $0.total != $1.total ? $0.total > $1.total : $0.name < $1.name }
             .prefix(limit)
             .map { $0 }
@@ -356,7 +356,7 @@ public enum Selectors {
             .map { t in
                 guard let splits = t.splits, !splits.isEmpty else { return t }
                 var out = t
-                out.amount = r2(splits.filter { $0.categoryId == categoryId }
+                out.amount = Currencies.roundSum(splits.filter { $0.categoryId == categoryId }
                                       .reduce(0) { $0 + $1.amount })
                 // Splits carry base amounts only, so a share has no native figure
                 // to show. Cleared rather than left stale — the same rule
@@ -556,7 +556,7 @@ public enum Selectors {
                                                                from: win.from, to: win.to,
                                                                fromTime: win.fromTime, toTime: win.toTime)
         let base = r2(budget.amount + (budget.type == "expense" ? budget.carryForward : 0))
-        used = r2(used)
+        used = Currencies.roundSum(used)
         let remaining = r2(base - used)
         let pct = base != 0 ? Int((used / base * 100).rounded()) : 0
         let over = budget.type == "expense" && used > base
@@ -762,10 +762,10 @@ public extension Selectors {
                 seen.splits = splits
                 seen.category = splits.reduce(splits[0]) { abs($1.amountBase) > abs($0.amountBase) ? $1 : $0 }.categoryId
             }
-            seen.amount = r2(seen.amount + t.amount)
+            seen.amount = Currencies.roundSum(seen.amount + t.amount)
             seen.accountAmount = nil      // per leg; a merged row is several
             if seen.currency == t.currency, let a = seen.nativeAmount, let b = t.nativeAmount {
-                seen.nativeAmount = r2(a + b)
+                seen.nativeAmount = Currencies.roundSum(a + b)
             } else {
                 seen.currency = nil
                 seen.nativeAmount = nil
@@ -795,8 +795,8 @@ public extension Selectors {
                 out[s.categoryId] = s
                 continue
             }
-            seen.amount = r2(seen.amount + s.amount)
-            seen.amountBase = r2(seen.amountBase + s.amountBase)
+            seen.amount = Currencies.roundSum(seen.amount + s.amount)
+            seen.amountBase = Currencies.roundSum(seen.amountBase + s.amountBase)
             seen.origAmount = nil
             seen.origCurrency = nil
             out[s.categoryId] = seen

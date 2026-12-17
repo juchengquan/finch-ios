@@ -90,7 +90,7 @@ public enum Transactions {
                 // -acctBase (zero fx residue). It must be -(acctBase + usedBase),
                 // NOT acctBase + usedBase — the latter flips the sign and leaves a
                 // phantom residue (bug shared with the web; fixed in both, 2026-06-14).
-                let spBase = isLast ? Entries.r2(-(acctBase + usedBase)) : Entries.r2(-abs(sp.amount) * baseRatio * sign)
+                let spBase = Currencies.roundToMinorUnits(isLast ? -(acctBase + usedBase) : -abs(sp.amount) * baseRatio * sign, for: base)
                 if !isLast { usedBase += spBase }
                 legs.append(.category(Entries.CategoryLeg(categoryId: sp.categoryId, amountBase: spBase, memo: sp.description)))
             }
@@ -129,11 +129,13 @@ public enum Transactions {
             }
             let ledgerId: String = acct["ledger_id"]
             let accountCurrency: String = acct["currency"]
-            let cleared = Entries.r2(try Double.fetchOne(db, sql: """
+            // The gap is stored, so it is rounded to the account currency's own
+            // precision (#926); the cleared sum only loses its float dust.
+            let cleared = Currencies.roundSum(try Double.fetchOne(db, sql: """
                 SELECT COALESCE(SUM(p.amount), 0) FROM postings p JOIN entries e ON e.id = p.entry_id
                  WHERE p.account_id = ? AND e.status = 'confirmed' AND p.cleared_at IS NOT NULL
                 """, arguments: [a.accountId]) ?? 0)
-            let delta = Entries.r2(a.statementBalance - cleared)
+            let delta = Currencies.roundToMinorUnits(a.statementBalance - cleared, for: accountCurrency)
             // The adjustment is dated to the statement, so it is timed to it too —
             // without a time it sinks to the bottom of that day's feed, below
             // transactions it was posted to account for. The gap is in the account's
@@ -330,32 +332,27 @@ public enum Transactions {
             // amount only become comparable in the ledger base. A raw sum would add
             // incomparable units the moment two accounts hold different currencies —
             // which is supported. A same-currency split converts at one rate and still
-            // reconciles exactly, within the penny tolerance the double rounding needs.
+            // reconciles exactly, within the tolerance the double rounding needs.
             let base = try String.fetchOne(db, sql: "SELECT base_currency FROM ledgers WHERE id = ?", arguments: [a.ledgerId]) ?? "USD"
             var totalBase = 0.0
-            var converted = false
             for s in shares {
                 guard let ccy = try String.fetchOne(db, sql: "SELECT currency FROM accounts WHERE id = ?", arguments: [s.accountId]) else {
                     throw I18nError("error.notFound.account", [:], "Account not found")
                 }
-                if ccy != base { converted = true }
                 totalBase += try Entries.convertToBase(db, s.amount, ccy, base, a.date).amountBase
             }
             // With no single account there is no account currency to default to, so an
             // omitted `currency` means the amount is already in the ledger base. The Add
             // sheet sends `currency` explicitly for a split.
             let statedCurrency = a.currency ?? base
-            if statedCurrency != base { converted = true }
             let statedBase = try Entries.convertToBase(db, a.amount, statedCurrency, base, a.date).amountBase
             // totalBase and statedBase are N+1 figures (N shares + the stated total), each
-            // allowed half the base currency's smallest unit (#758). A converted figure was
-            // rounded to the cent by convertToBase, so it can be a cent out however fine the
-            // currency (e.g. 10.01 + 19.59 EUR @ 1.087 rounds to 10.88 + 21.29 = 32.17, but
-            // the combined 29.60 EUR rounds to 32.18 — one cent apart, both correct): once
-            // anything was converted, a figure's allowance is never under half a cent.
-            let perFigure = converted
-                ? max(Currencies.halfMinorUnit(for: base), Entries.r2Tolerance)
-                : Currencies.halfMinorUnit(for: base)
+            // allowed half the base currency's smallest unit (#758). That holds for a
+            // converted figure too: convertToBase rounds it to the base currency's own
+            // precision (#926), so it is at most half that unit out. (It used to round to
+            // the cent whatever the base, and a converted figure kept a half-cent
+            // allowance even in a dinar ledger: #758's decision 1, no longer needed.)
+            let perFigure = Currencies.halfMinorUnit(for: base)
             guard abs(totalBase - statedBase) < perFigure * Double(shares.count + 1) else {
                 // Rounded with the engine's rule first, so both engines print the same digits.
                 let digits = Currencies.minorUnits(for: base)
@@ -433,12 +430,13 @@ public enum Transactions {
     static func adjustAccountBalance(_ db: Database, _ args: Args) throws {
         let a = try args.to(AdjustArgs.self)
         guard a.targetBalance.isFinite else { throw I18nError("error.adjust.targetRequired", [:], "Enter a target balance") }
-        guard let acct = try Row.fetchOne(db, sql: "SELECT ledger_id, current_balance FROM accounts WHERE id = ?", arguments: [a.accountId]) else {
+        guard let acct = try Row.fetchOne(db, sql: "SELECT ledger_id, currency, current_balance FROM accounts WHERE id = ?", arguments: [a.accountId]) else {
             throw I18nError("error.notFound.account", [:], "Account not found")
         }
         let ledgerId: String = acct["ledger_id"]
         let current: Double = acct["current_balance"]
-        let delta = Entries.r2(a.targetBalance - current)
+        // In the account's currency, to its own precision (#926).
+        let delta = Currencies.roundToMinorUnits(a.targetBalance - current, for: acct["currency"] as String)
         let date = a.date ?? String(ISO8601DateFormatter().string(from: Date()).prefix(10))
         try Entries.postAdjustment(db, ledgerId: ledgerId, accountId: a.accountId, delta: delta,
                                    date: date, time: a.time, note: a.note, source: a.source == "reconcile" ? "reconcile" : "manual")
@@ -600,7 +598,7 @@ public enum Transactions {
         // €70 / €30 split edited to €120 reopened in dollars.
         if plainCatLegs.count >= 2 {
             let catLegs = plainCatLegs
-            let scaled = scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, Entries.r2(-amountBase))
+            let scaled = scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
             let typedCcy = origCurrency ?? newAcctCcy
             let typed = typedSplitCells(catLegs, typedTotal: origAmount ?? nativeAmount, typedCcy: typedCcy, base: base)
             ep.legs = .set([.account(acctLeg)] + catLegs.indices.map { i in
@@ -616,7 +614,7 @@ public enum Transactions {
 
         ep.legs = .set([
             .account(acctLeg),
-            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: Entries.r2(-amountBase),
+            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: Currencies.roundToMinorUnits(-amountBase, for: base),
                 memo: existingCat?["memo"], id: existingCat?["id"])),
         ])
         try Entries.rebuildEntry(db, entryId, ep)
@@ -637,21 +635,25 @@ public enum Transactions {
             ($0["orig_currency"] as String?) == typedCcy && ($0["orig_amount"] as Double?) != nil
         }
         let weights = allTyped ? catLegs.map { $0["orig_amount"] as Double } : catLegs.map { $0["amount_base"] as Double }
-        return scaleSplitLegs(weights, Entries.r2(-typedTotal))
+        return scaleSplitLegs(weights, -typedTotal, currency: typedCcy)
     }
 
     /// Scale split leg amounts so they sum to `target`, keeping their proportions.
-    /// Each leg is rounded to cents and the remainder goes to the largest leg, so
-    /// the sum is exact; with no proportions (legs sum to 0) the first leg takes
-    /// it all. Mirrors the web's `scaleSplitLegs`.
-    static func scaleSplitLegs(_ legs: [Double], _ target: Double) -> [Double] {
+    /// `target` and each leg are rounded to `currency`'s precision (#926) and the
+    /// remainder goes to the largest leg, so the sum is exact; with no proportions
+    /// (legs sum to 0) the first leg takes it all. Mirrors the web's `scaleSplitLegs`.
+    static func scaleSplitLegs(_ legs: [Double], _ target: Double, currency: String) -> [Double] {
+        let round = { (n: Double) in Currencies.roundToMinorUnits(n, for: currency) }
+        let target = round(target)
         guard !legs.isEmpty else { return [] }
         let sum = legs.reduce(0, +)
+        // Not a tolerance: the legs are stored amounts, and any non-zero sum gives
+        // usable proportions. Only a sum of zero has none.
         if abs(sum) < 0.005 { return legs.indices.map { $0 == 0 ? target : 0 } }
-        var out = legs.map { Entries.r2($0 * target / sum) }
+        var out = legs.map { round($0 * target / sum) }
         var largest = 0
         for i in out.indices.dropFirst() where abs(out[i]) > abs(out[largest]) { largest = i }
-        out[largest] = Entries.r2(out[largest] + target - out.reduce(0, +))
+        out[largest] = round(out[largest] + target - out.reduce(0, +))
         return out
     }
 

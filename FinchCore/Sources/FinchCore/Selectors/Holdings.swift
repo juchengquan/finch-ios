@@ -50,7 +50,7 @@ extension Selectors {
     /// accounts return the cash balance unchanged (account currency).
     public static func investmentAccountTotal(_ account: AccountRow, _ holdings: [Holding]) -> Double {
         if account.type != "investment" { return account.balance }
-        return r2(account.balance + holdingsValueForAccount(holdings, account.id))
+        return Currencies.roundToMinorUnits(account.balance + holdingsValueForAccount(holdings, account.id), for: account.currency ?? "")
     }
 
     /// Unrealized FX gain/loss on one account, in ledger base.

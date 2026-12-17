@@ -90,7 +90,14 @@ enum SaveTransaction {
                     byAccount.append((c.accountId, c.amount))
                 }
             }
-            if byAccount.contains(where: { Entries.r2($0.amount) == 0 }) {
+            // Zero once rounded to the cell's currency (#926): the purchase's, or
+            // for a transfer each card's own.
+            let cellCurrency = { (accountId: String) throws -> String in
+                guard kind == .transfer else { return purchaseCcy }
+                return try String.fetchOne(db, sql: "SELECT currency FROM accounts WHERE id = ?",
+                                           arguments: [accountId]) ?? purchaseCcy
+            }
+            if try byAccount.contains(where: { Currencies.roundToMinorUnits($0.amount, for: try cellCurrency($0.id)) == 0 }) {
                 throw I18nError("error.split.zeroShare", [:], "Every payment needs an amount")
             }
             // Every card must move money the same way the kind says (Decision 28).
@@ -288,7 +295,7 @@ enum SaveTransaction {
                                   priorEntryId: String?) throws -> [Entries.Leg] {
         let oldLegs = try priorEntryId.map { id in
             try Row.fetchAll(db, sql: """
-                SELECT id, account_id, amount, amount_base, exchange_rate, memo, cleared_at
+                SELECT id, account_id, amount, currency, amount_base, exchange_rate, memo, cleared_at
                   FROM postings WHERE entry_id = ? AND account_id IS NOT NULL
                 """, arguments: [id])
         } ?? []
@@ -306,8 +313,14 @@ enum SaveTransaction {
         // are the mistake, and saving it again is how the 1:1 review says to correct it.
         let keepsValuation = try kind == .transfer && priorDate == date && oldLegs.count == row.count
             && row.allSatisfy { cell in
-                oldLegs.contains { ($0["account_id"] as String?) == cell.id
-                    && abs(($0["amount"] as Double) - Entries.r2(cell.amount)) < 0.005 }
+                // Same amount once the typed one is rounded as it would be stored,
+                // in the card's currency (#926).
+                oldLegs.contains { leg in
+                    let ccy: String = leg["currency"]
+                    return (leg["account_id"] as String?) == cell.id
+                        && abs((leg["amount"] as Double) - Currencies.roundToMinorUnits(cell.amount, for: ccy))
+                            < Currencies.halfMinorUnit(for: ccy)
+                }
             }
             && !(priorEntryId.map { try FallbackFxRates.isBookedAtOneToOne(db, entryId: $0) } ?? false)
 
@@ -328,7 +341,9 @@ enum SaveTransaction {
             // typed 100 — a different transfer than the one described, balancing
             // through the FX residue so nothing downstream would flag it.
             let cellCcy = kind == .transfer ? acctCcy : purchaseCcy
-            let native = Entries.r2(try Entries.convertToBase(db, amount, cellCcy, acctCcy, date).amountBase)
+            // Stored in the card's currency, to its own precision (#926).
+            let native = Currencies.roundToMinorUnits(try Entries.convertToBase(db, amount, cellCcy, acctCcy, date).amountBase,
+                                                      for: acctCcy)
             // A transfer's legs are left for `Entries.resolveLegs` to value in base:
             // it runs this same conversion, and when one side has no rate it values
             // that side from the other instead of refusing the transfer.
@@ -342,7 +357,7 @@ enum SaveTransaction {
             // asserts "I checked this against my statement", and clearedBalance is
             // just the sum of ticked legs, so keeping it across an amount change
             // silently moves a finished reconciliation.
-            let sameAmount = prior.map { abs(($0["amount"] as Double) - native) < 0.005 } ?? false
+            let sameAmount = prior.map { abs(($0["amount"] as Double) - native) < Currencies.halfMinorUnit(for: acctCcy) } ?? false
             // What the user TYPED, when that is not already what the leg says.
             // `Projection.swift:81` displays `orig_amount ?? amount`, so without
             // this a €100 purchase on a USD card comes back as $110 — and the €100
@@ -358,10 +373,10 @@ enum SaveTransaction {
             let typedInAnotherCurrency = cellCcy != acctCcy
             legs.append(.account(Entries.AccountLeg(
                 accountId: accountId, amount: native,
-                amountBase: keepsValuation ? prior?["amount_base"] : conv.map { Entries.r2($0.amountBase) },
+                amountBase: keepsValuation ? prior?["amount_base"] : conv.map { Currencies.roundToMinorUnits($0.amountBase, for: base) },
                 exchangeRate: keepsValuation ? prior?["exchange_rate"] : conv?.rate,
                 memo: prior?["memo"] ?? transferMemos[accountId], id: prior?["id"],
-                origAmount: typedInAnotherCurrency ? Entries.r2(amount) : nil,
+                origAmount: typedInAnotherCurrency ? Currencies.roundToMinorUnits(amount, for: cellCcy) : nil,
                 origCurrency: typedInAnotherCurrency ? cellCcy : nil,
                 clearedAt: sameAmount ? prior?["cleared_at"] : nil)))
         }
@@ -392,8 +407,8 @@ enum SaveTransaction {
             for (categoryId, amount) in byCategory {
                 let b = try Entries.convertToBase(db, amount, purchaseCcy, base, date).amountBase
                 legs.append(.category(Entries.CategoryLeg(
-                    categoryId: categoryId, amountBase: Entries.r2(-b),
-                    origAmount: typedInAnotherCurrency ? Entries.r2(-amount) : nil,
+                    categoryId: categoryId, amountBase: Currencies.roundToMinorUnits(-b, for: base),
+                    origAmount: typedInAnotherCurrency ? Currencies.roundToMinorUnits(-amount, for: purchaseCcy) : nil,
                     origCurrency: typedInAnotherCurrency ? purchaseCcy : nil)))
             }
         }

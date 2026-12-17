@@ -101,7 +101,7 @@ struct AccountForecastPanel: Equatable {
         guard day == forecast.today else { return day }
         var balance = forecast.startingBalance
         for e in forecast.events where e.date <= forecast.today {
-            balance = ((balance + e.amount) * 100).rounded() / 100
+            balance = Currencies.roundToMinorUnits(balance + e.amount, for: forecast.currency)   // as the series rounds it (#926)
             if balance < 0 { return e.date }
         }
         return day

@@ -54,12 +54,6 @@ public enum Entries {
         return v == 0 ? 0 : v   // no "-0": the web's twin returns +0 there too
     }
 
-    /// Half the step `r2` rounds to. A figure the engine rounded with `r2` (every
-    /// converted amount) can be off by this much whatever its currency, so a
-    /// tolerance over converted figures never goes below it. Mirror of the web's
-    /// `R2_TOLERANCE` (frontend/lib/round.ts).
-    static let r2Tolerance = 0.005
-
     /// Counts an entry's spending-category legs: categorised, and not an equity
     /// category — not the opening, adjustment or fx rounding leg. The projection's
     /// rule for a split. Mirrors the web's `SPENDING_CATEGORY_LEGS_SQL`.
@@ -257,7 +251,9 @@ public enum Entries {
                             "No exchange rate for \(currency) → \(base) yet. Enter a \(missing) rate by hand in Settings › Currencies, or turn \(missing) on there and tap Refresh now.")
         }
         let rate = rb != 0 ? rc / rb : 1
-        return (r2(native * rate), (rate * 1e6).rounded() / 1e6)
+        // Rounded to the base currency's own precision (#926): whole yen, three
+        // decimals of dinar. The same currency comes back as given, above.
+        return (Currencies.roundToMinorUnits(native * rate, for: base), (rate * 1e6).rounded() / 1e6)
     }
 
     /// Static last-resort USD-per-1-unit map (web FALLBACK_USD_PER_UNIT) — used
@@ -379,10 +375,15 @@ public enum Entries {
                         amountBase = 0; rate = 0
                     }
                 }
+                // Each figure to its own currency's precision (#926): the amount in
+                // the account's, the base amount in the ledger's, the typed figure
+                // in the currency it was typed in.
                 legs.append(ResolvedLeg(id: a.id ?? newId("p"), accountId: a.accountId, categoryId: nil,
-                    amount: r2(a.amount), currency: currency, amountBase: r2(amountBase!),
+                    amount: Currencies.roundToMinorUnits(a.amount, for: currency), currency: currency,
+                    amountBase: Currencies.roundToMinorUnits(amountBase!, for: base),
                     exchangeRate: rate!, memo: a.memo,
-                    origAmount: a.origAmount.map(r2), origCurrency: a.origCurrency, clearedAt: a.clearedAt))
+                    origAmount: a.origAmount.map { Currencies.roundToMinorUnits($0, for: a.origCurrency ?? currency) },
+                    origCurrency: a.origCurrency, clearedAt: a.clearedAt))
             case .category(let c):
                 if let cid = c.categoryId {
                     guard let catLedger = try String.fetchOne(db, sql:
@@ -391,8 +392,9 @@ public enum Entries {
                     }
                     if catLedger != ledgerId { throw I18nError("error.category.differentLedger", [:], "Category is in a different ledger") }
                 }
-                legs.append(categoryLeg(c.id, c.categoryId, r2(c.amountBase), base, c.memo,
-                                        c.origAmount.map(r2), c.origCurrency))
+                legs.append(categoryLeg(c.id, c.categoryId, Currencies.roundToMinorUnits(c.amountBase, for: base), base, c.memo,
+                                        c.origAmount.map { Currencies.roundToMinorUnits($0, for: c.origCurrency ?? base) },
+                                        c.origCurrency))
             }
         }
         // A transfer's two amounts are both what the user stated moved, so they
@@ -415,7 +417,7 @@ public enum Entries {
             guard accountLegs.count == 2, let other = accountLegs.first(where: { $0 != i }) else {
                 throw unrated?.error ?? I18nError("error.fx.noRate", [:], "No exchange rate")   // unreachable: partnerValued implies two account legs
             }
-            legs[i].amountBase = r2(-legs[other].amountBase)
+            legs[i].amountBase = Currencies.roundToMinorUnits(-legs[other].amountBase, for: base)
             legs[i].exchangeRate = legs[i].amount != 0
                 ? ((legs[i].amountBase / legs[i].amount) * 1e6).rounded() / 1e6 : 0
         }
@@ -423,13 +425,15 @@ public enum Entries {
     }
 
     /// Whatever Σ amount_base leaves becomes an explicit fx equity leg, so the
-    /// entry balances to the cent (no tolerance).
+    /// entry balances to the base currency's smallest unit (no tolerance). Every
+    /// leg is already at that precision (resolveLegs), so the residue is too: a
+    /// dinar ledger's one-fils residue gets its leg (#926).
     private static func appendResidue(_ db: Database, _ ledgerId: String, _ base: String,
                                       _ legs: inout [ResolvedLeg]) throws {
-        let residue = r2(legs.reduce(0.0) { $0 + $1.amountBase })
-        if abs(residue) >= 0.005 {
+        let residue = Currencies.roundToMinorUnits(legs.reduce(0.0) { $0 + $1.amountBase }, for: base)
+        if abs(residue) >= Currencies.halfMinorUnit(for: base) {
             let sys = try ensureSystemCategories(db, ledgerId)
-            legs.append(categoryLeg(nil, sys.fx, r2(-residue), base, nil))
+            legs.append(categoryLeg(nil, sys.fx, Currencies.roundToMinorUnits(-residue, for: base), base, nil))
         }
     }
 
@@ -630,8 +634,8 @@ public enum Entries {
 
         var legs = try resolveLegs(db, e.ledgerId, e.date, base, e.legs, e.kind)
         if case .category(let autoCat) = e.autoBalance {
-            let acctSum = r2(legs.filter { $0.accountId != nil }.reduce(0.0) { $0 + $1.amountBase })
-            legs.append(categoryLeg(nil, autoCat, r2(-acctSum), base, nil))
+            let acctSum = Currencies.roundToMinorUnits(legs.filter { $0.accountId != nil }.reduce(0.0) { $0 + $1.amountBase }, for: base)
+            legs.append(categoryLeg(nil, autoCat, Currencies.roundToMinorUnits(-acctSum, for: base), base, nil))
         }
 
         // nil → resolve a counterparty from the description (resolver returns nil
@@ -658,14 +662,17 @@ public enum Entries {
             // against one leg's amount, leaving the entry unbalanced and aborting
             // the seal.
             let acctLegs = legs.filter { $0.accountId != nil }
-            let acctTotal = r2(acctLegs.reduce(0.0) { $0 + $1.amount })
-            let acctTotalBase = r2(acctLegs.reduce(0.0) { $0 + $1.amountBase })
             // Rule conditions match on `nativeAmount`/`currency`. Across legs in different
             // currencies their raw sum is not a quantity in any currency, so fall back to the
             // ledger base, which is comparable. When every leg shares a currency — including
             // every single-account entry — this is exactly the old value.
             let legCcys = Set(acctLegs.map(\.currency))
             let sharedCcy: String? = legCcys.count == 1 ? legCcys.first : nil
+            // The native total is in the legs' shared currency; across currencies it is
+            // only bookkeeping for the split fractions below, kept at the base's.
+            let nativeCcy = sharedCcy ?? base
+            let acctTotal = Currencies.roundToMinorUnits(acctLegs.reduce(0.0) { $0 + $1.amount }, for: nativeCcy)
+            let acctTotalBase = Currencies.roundToMinorUnits(acctLegs.reduce(0.0) { $0 + $1.amountBase }, for: base)
             if !rules.isEmpty, let acctLeg = acctLegs.max(by: { abs($0.amountBase) < abs($1.amountBase) }) {
                 let firstCat = legs.first(where: { $0.accountId == nil })
                 let synthetic = Tx(
@@ -698,18 +705,18 @@ public enum Entries {
                     if let splits = patch.splits, splits.count >= 2 {
                         // Replace category legs with fraction-derived ones over the
                         // account leg; the last split absorbs the rounding remainder
-                        // in BOTH native and base space (else r2 drift mints a phantom
-                        // sys:fx residue on cross-currency entries).
+                        // in BOTH native and base space (else rounding drift mints a
+                        // phantom sys:fx residue on cross-currency entries).
                         let ratio = acctTotal != 0 ? acctTotalBase / acctTotal : 1
                         legs.removeAll { $0.accountId == nil }
                         var remaining = acctTotal
                         var remainingBase = acctTotalBase
                         for (i, s) in splits.enumerated() {
                             let isLast = i == splits.count - 1
-                            let portion = isLast ? r2(remaining) : r2(acctTotal * s.fraction)
-                            remaining = r2(remaining - portion)
-                            let catBase = isLast ? r2(-remainingBase) : r2(-portion * ratio)
-                            remainingBase = r2(remainingBase + catBase)
+                            let portion = Currencies.roundToMinorUnits(isLast ? remaining : acctTotal * s.fraction, for: nativeCcy)
+                            remaining = Currencies.roundToMinorUnits(remaining - portion, for: nativeCcy)
+                            let catBase = Currencies.roundToMinorUnits(isLast ? -remainingBase : -portion * ratio, for: base)
+                            remainingBase = Currencies.roundToMinorUnits(remainingBase + catBase, for: base)
                             legs.append(categoryLeg(nil, s.categoryId, catBase, base, s.description))
                         }
                     }
@@ -745,6 +752,7 @@ public enum Entries {
                 try db.execute(sql: "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)", arguments: [entryId, tagId])
             }
             try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [entryId])
+            try recomputeFinerThanCents(db, legs)
             try db.execute(sql: "RELEASE \(sp)")
         } catch {
             try? db.execute(sql: "ROLLBACK TO \(sp)")
@@ -752,6 +760,25 @@ public enum Entries {
             throw error
         }
         return entryId
+    }
+
+    /// The balance trigger (tr_post_balance) keeps current_balance to the cent,
+    /// whatever the currency, so a dinar account's fils were lost one purchase at
+    /// a time: three 1.234 purchases left it at -3.69. Each account leg in a
+    /// currency finer than the cent is recomputed from its postings instead
+    /// (#926). Two- and zero-decimal accounts keep the trigger's figure untouched,
+    /// as before. Mirror of the web's `recomputeFinerThanCents`.
+    private static func recomputeFinerThanCents(_ db: Database, _ legs: [ResolvedLeg]) throws {
+        let ids = Set(legs.compactMap { l in
+            Currencies.minorUnits(for: l.currency) > 2 ? l.accountId : nil
+        })
+        for id in ids.sorted() { try recomputeAccountFromPostings(db, id) }
+    }
+
+    /// An account's currency; "" (two decimals, the ISO default) when there is no
+    /// such account, which the write that asked then refuses as before.
+    private static func accountCurrency(_ db: Database, _ accountId: String) throws -> String {
+        try String.fetchOne(db, sql: "SELECT currency FROM accounts WHERE id = ?", arguments: [accountId]) ?? ""
     }
 
     // MARK: postSimple
@@ -864,17 +891,20 @@ public enum Entries {
     }
 
     /// One account leg against the `adjustment` equity category — the manual
-    /// balance-reconciliation entry. Zero/sub-cent delta is a silent no-op.
+    /// balance-reconciliation entry. A delta that rounds to zero in the account's
+    /// currency is a silent no-op.
     @discardableResult
     public static func postAdjustment(_ db: Database, ledgerId: String, accountId: String, delta: Double,
                                       date: String, time: String? = nil, note: String? = nil, source: String? = nil,
                                       id: String? = nil, timestamp: String? = nil) throws -> String? {
-        if r2(delta) == 0 { return nil }
+        // To the account currency's own precision (#926).
+        let delta = Currencies.roundToMinorUnits(delta, for: try accountCurrency(db, accountId))
+        if delta == 0 { return nil }
         let sys = try ensureSystemCategories(db, ledgerId)
         return try postEntry(db, NewEntry(
             id: id, ledgerId: ledgerId, date: date, time: time,
             description: source == "reconcile" ? "Reconciliation adjustment" : "Balance adjustment",
-            kind: .adjustment, legs: [.account(AccountLeg(accountId: accountId, amount: r2(delta)))],
+            kind: .adjustment, legs: [.account(AccountLeg(accountId: accountId, amount: delta))],
             autoBalance: .category(sys.adjustment), notes: note, timestamp: timestamp, skipRules: true))
     }
 
@@ -885,14 +915,15 @@ public enum Entries {
     @discardableResult
     public static func postOpening(_ db: Database, ledgerId: String, accountId: String, amount: Double,
                                    date: String, timestamp: String? = nil) throws -> String? {
-        if r2(amount) == 0 { return nil }
+        let amount = Currencies.roundToMinorUnits(amount, for: try accountCurrency(db, accountId))
+        if amount == 0 { return nil }
         let id = "open-\(accountId)"
         if try Int.fetchOne(db, sql: "SELECT 1 FROM entries WHERE id = ?", arguments: [id]) != nil { return id }
         let sys = try ensureSystemCategories(db, ledgerId)
         let ts = timestamp ?? ISO8601DateFormatter().string(from: Date())
         return try postEntry(db, NewEntry(
             id: id, ledgerId: ledgerId, date: date, description: "Opening balance", kind: .opening,
-            legs: [.account(AccountLeg(accountId: accountId, amount: r2(amount), clearedAt: ts))],
+            legs: [.account(AccountLeg(accountId: accountId, amount: amount, clearedAt: ts))],
             autoBalance: .category(sys.opening), timestamp: ts, skipRules: true))
     }
 
@@ -1011,7 +1042,7 @@ public enum Entries {
                     let newSum = resolved.filter { $0.accountId != nil }.reduce(0.0) { $0 + $1.amountBase }
                     let scale = oldSum != 0 ? newSum / oldSum : 1
                     for i in resolved.indices where resolved[i].accountId == nil {
-                        resolved[i].amountBase = r2(resolved[i].amountBase * scale)
+                        resolved[i].amountBase = Currencies.roundToMinorUnits(resolved[i].amountBase * scale, for: base)
                         resolved[i].amount = resolved[i].amountBase
                     }
                 }
@@ -1065,12 +1096,18 @@ public enum Entries {
     }
 
     /// Rebuild a confirmed account's cached balance from its postings.
+    ///
+    /// Rounded to the account currency's digits, but never fewer than 2 (#926):
+    /// the postings are a sum of amounts each stored at most that precise (older
+    /// rows at 2 decimals, newer at the currency's own), so this only strips float
+    /// dust. A dinar balance keeps its fils; a dollar or yen one is rounded as before.
     public static func recomputeAccountFromPostings(_ db: Database, _ accountId: String) throws {
         let total = try Double.fetchOne(db, sql: """
             SELECT COALESCE(SUM(p.amount), 0) FROM postings p JOIN entries e ON e.id = p.entry_id
              WHERE p.account_id = ? AND e.status = 'confirmed'
             """, arguments: [accountId]) ?? 0
-        try db.execute(sql: "UPDATE accounts SET current_balance = ROUND(?, 2), updated_at = datetime('now') WHERE id = ?",
-                       arguments: [total, accountId])
+        let digits = max(2, Currencies.minorUnits(for: try accountCurrency(db, accountId)))
+        try db.execute(sql: "UPDATE accounts SET current_balance = ROUND(?, ?), updated_at = datetime('now') WHERE id = ?",
+                       arguments: [total, digits, accountId])
     }
 }

@@ -42,6 +42,22 @@ final class PrivacyModeTests: XCTestCase {
         XCTAssertNil(store.displayExactBase(1234.5))
     }
 
+    // The calendar cells show the display currency's own digits (#926): a dinar
+    // figure keeps its third decimal, a yen one has none, a dollar one is as before.
+    func test_displayExactBase_showsTheDisplayCurrencysOwnDigits() {
+        let store = FinchStore()
+        store.rateMap = [:]   // unrated: the figure passes through unconverted
+        store.displayCurrencyByLedger[store.activeLedgerId] = "BHD"
+        XCTAssertEqual(store.displayExactBase(-1.234), "1.234")
+        XCTAssertEqual(store.displayExactBase(2), "2")
+        store.displayCurrencyByLedger[store.activeLedgerId] = "JPY"
+        XCTAssertEqual(store.displayExactBase(494.03), "494")
+        store.displayCurrencyByLedger[store.activeLedgerId] = "USD"
+        XCTAssertEqual(store.displayExactBase(19.99), "19.99")
+        XCTAssertEqual(store.displayExactBase(19.994), "19.99")
+        XCTAssertEqual(store.displayExactBase(20), "20")
+    }
+
     func test_togglePersistsToUserDefaults_andNewStoreReadsIt() {
         let store = FinchStore()
         store.privacyMode = true

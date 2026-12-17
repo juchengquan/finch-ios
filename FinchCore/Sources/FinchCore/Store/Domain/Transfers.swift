@@ -42,7 +42,10 @@ public enum Transfers {
         if legs.count < 2 { return }
         let fromLeg = legs.first { ($0["amount"] as Double) < 0 } ?? legs[0]
         let toLeg = legs.first { ($0["amount"] as Double) > 0 } ?? legs[legs.count - 1]
-        let sameCurrency = (fromLeg["currency"] as String) == (toLeg["currency"] as String)
+        let fromCurrency: String = fromLeg["currency"], toCurrency: String = toLeg["currency"]
+        let sameCurrency = fromCurrency == toCurrency
+        let base = try String.fetchOne(db, sql: "SELECT l.base_currency FROM ledgers l JOIN entries e ON e.ledger_id = l.id WHERE e.id = ?",
+                                       arguments: [entryId]) ?? "USD"
         let hasFrom = patch.keys.contains("fromAmount"), hasTo = patch.keys.contains("toAmount")
 
         var newFromNative = abs(fromLeg["amount"] as Double)
@@ -52,16 +55,17 @@ public enum Transfers {
             if hasFrom { newFromNative = abs(patch["fromAmount"]?.asDouble ?? 0) }
             if hasTo { newToNative = abs(patch["toAmount"]?.asDouble ?? 0) }
             if !(newFromNative > 0) || !(newToNative > 0) { throw I18nError("error.transfer.amountGt0", [:], "Transfer amount must be greater than 0") }
-            if hasFrom && !hasTo { newToNative = Entries.r2(oldTo * (oldFrom > 0 ? newFromNative / oldFrom : 1)) }
-            else if hasTo && !hasFrom { newFromNative = Entries.r2(oldFrom * (oldTo > 0 ? newToNative / oldTo : 1)) }
+            // Each side to its own currency's precision (#926).
+            if hasFrom && !hasTo { newToNative = Currencies.roundToMinorUnits(oldTo * (oldFrom > 0 ? newFromNative / oldFrom : 1), for: toCurrency) }
+            else if hasTo && !hasFrom { newFromNative = Currencies.roundToMinorUnits(oldFrom * (oldTo > 0 ? newToNative / oldTo : 1), for: fromCurrency) }
             else if sameCurrency && abs(newFromNative - newToNative) > 0.005 {
                 throw I18nError("error.transfer.sameCurrencyMismatch", [:], "Same-currency transfer amounts must match")
             }
         }
         let oldFromBase = abs(fromLeg["amount_base"] as Double), oldToBase = abs(toLeg["amount_base"] as Double)
         let oldFrom2 = abs(fromLeg["amount"] as Double), oldTo2 = abs(toLeg["amount"] as Double)
-        var newFromBase = Entries.r2(oldFromBase * (oldFrom2 > 0 ? newFromNative / oldFrom2 : 1))
-        var newToBase = Entries.r2(oldToBase * (oldTo2 > 0 ? newToNative / oldTo2 : 1))
+        var newFromBase = Currencies.roundToMinorUnits(oldFromBase * (oldFrom2 > 0 ? newFromNative / oldFrom2 : 1), for: base)
+        var newToBase = Currencies.roundToMinorUnits(oldToBase * (oldTo2 > 0 ? newToNative / oldTo2 : 1), for: base)
         // A side with no rate on or before the transfer's date was valued from its
         // partner (`Entries.resolveLegs`), so it has no pinned rate of its own to
         // preserve: it stays worth what the other side is worth. Scaling it by its
@@ -69,8 +73,6 @@ public enum Transfers {
         // booked a $2.19 one).
         if hasFrom || hasTo, !sameCurrency {
             let date = try String.fetchOne(db, sql: "SELECT date FROM entries WHERE id = ?", arguments: [entryId]) ?? ""
-            let base = try String.fetchOne(db, sql: "SELECT l.base_currency FROM ledgers l JOIN entries e ON e.ledger_id = l.id WHERE e.id = ?",
-                                           arguments: [entryId]) ?? "USD"
             let fromRated = try Entries.hasRateOnOrBefore(db, fromLeg["currency"], base, date)
             let toRated = try Entries.hasRateOnOrBefore(db, toLeg["currency"], base, date)
             if fromRated && !toRated { newToBase = newFromBase }

@@ -303,7 +303,7 @@ extension Selectors {
         let unscheduledRest = inMonth ? r2(dailyRunRate * Double(daysRemaining)) : 0
         let projected = r2(mtdSpent + unscheduledRest + scheduledRest)
         return MonthForecast(
-            mtdSpent: r2(mtdSpent), unscheduledRest: unscheduledRest, scheduledRest: r2(scheduledRest),
+            mtdSpent: Currencies.roundSum(mtdSpent), unscheduledRest: unscheduledRest, scheduledRest: r2(scheduledRest),
             projected: projected, daysElapsed: daysElapsed, daysRemaining: daysRemaining,
             daysInMonth: daysInMo, dailyRunRate: r2(dailyRunRate))
     }
@@ -432,15 +432,16 @@ extension Selectors {
         var troughBalance = start
         for i in 0...horizonDays {
             let d = addDaysIso(today, i)
-            balance = r2(balance + (eventsByDate[d] ?? 0))
+            balance = Currencies.roundToMinorUnits(balance + (eventsByDate[d] ?? 0), for: account.currency ?? "")
             series.append(ForecastSeriesPoint(date: d, balance: balance))
             if balance < troughBalance { troughBalance = balance; troughDate = d }
         }
 
         return AccountForecast(
             today: today, horizonDays: horizonDays, currency: account.currency ?? "",
-            startingBalance: r2(start), endingBalance: r2(balance),
-            trough: ForecastTrough(date: troughDate, balance: r2(troughBalance)),
+            startingBalance: Currencies.roundToMinorUnits(start, for: account.currency ?? ""),
+            endingBalance: Currencies.roundToMinorUnits(balance, for: account.currency ?? ""),
+            trough: ForecastTrough(date: troughDate, balance: Currencies.roundToMinorUnits(troughBalance, for: account.currency ?? "")),
             events: events, series: series)
     }
 

@@ -67,7 +67,7 @@ extension Selectors {
         return windows.enumerated().map { i, w in
             let isCurrent = i == windows.count - 1
             let base = r2(budget.amount + (isCurrent && isExpense ? budget.carryForward : 0))
-            let used = r2(usedInWindow(budget, txns, matchSet, accountSet, from: w.from, to: w.to,
+            let used = Currencies.roundSum(usedInWindow(budget, txns, matchSet, accountSet, from: w.from, to: w.to,
                                        fromTime: turnover, toTime: turnover))
             return BudgetCyclePoint(from: w.from, to: w.to, fromTime: turnover, toTime: turnover,
                                     used: used, base: base,

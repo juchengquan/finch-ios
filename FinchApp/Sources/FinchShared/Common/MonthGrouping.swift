@@ -104,7 +104,7 @@ enum MonthGrouping {
             guard internalLegs.contains(t.id) else { out.append((t.date, t.amount)); continue }
             let group = t.transferGroupId ?? t.id
             guard seen.insert(group).inserted else { continue }
-            let left = ((remainder[group] ?? 0) * 100).rounded() / 100
+            let left = Currencies.roundSum(remainder[group] ?? 0)   // a sum of stored amounts (#926)
             if left != 0 { out.append((t.date, left)) }
         }
         return out

@@ -30,8 +30,10 @@ extension Selectors {
         // figure is in whatever currency was typed: ¥ entered on a dollar card took
         // ¥ off a dollar balance, so a reconciled account read off by the difference.
         let nativeAmt: (Tx) -> Double = \.accountCurrencyAmount
-        let clearedBalance = r2(account.balance - uncleared.reduce(0) { $0 + nativeAmt($1) })
-        let difference = r2(statementBalance - clearedBalance)
+        // The cleared balance is a sum of stored amounts; the gap is rounded to the
+        // account currency's own precision, as reconcileAccount stores it (#926).
+        let clearedBalance = Currencies.roundSum(account.balance - uncleared.reduce(0) { $0 + nativeAmt($1) })
+        let difference = Currencies.roundToMinorUnits(statementBalance - clearedBalance, for: account.currency ?? "")
         return ReconcileState(
             clearedBalance: clearedBalance, difference: difference, balanced: abs(difference) < Currencies.halfMinorUnit(for: account.currency ?? ""),
             clearedCount: cleared.count, unclearedCount: uncleared.count)

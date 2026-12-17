@@ -305,27 +305,27 @@ extension FinchStore {
         displayMoneyBase(toBase(amount, from: currency))
     }
     /// ledger base → display value, exact (no symbol; the cell adds sign and
-    /// color) — the calendar cells' formatter. Cents show only when non-zero
-    /// ("19.99", "1,850"), so the cell figure always corroborates the amounts
+    /// color) — the calendar cells' formatter. The fraction shows only when
+    /// non-zero, at the display currency's own digits ("19.99", "1,850", a
+    /// dinar's "1.234"; #926), so the cell figure always corroborates the amounts
     /// in the occurrence rows and the List view instead of rounding 19.99 into
     /// a contradictory 20. Nil in privacy mode: the cells drop their amount
     /// lines entirely rather than render a grid of masks.
     public func displayExactBase(_ baseAmount: Double) -> String? {
         if privacyMode { return nil }
         let v = Money.convert(baseAmount, from: baseCurrency, to: displayCurrency, rates: rateMap) ?? baseAmount
-        let cents = (abs(v) * 100).rounded() / 100
-        let f = cents == cents.rounded() ? Self.wholeAmountFormatter : Self.centsAmountFormatter
-        return f.string(from: cents as NSNumber)
+        let exact = Currencies.roundToMinorUnits(abs(v), for: displayCurrency)
+        let digits = exact == exact.rounded() ? 0 : Currencies.minorUnits(for: displayCurrency)
+        return Self.exactAmountFormatters[digits]?.string(from: exact as NSNumber)
     }
-    private static let wholeAmountFormatter: NumberFormatter = {
-        let f = NumberFormatter(); f.numberStyle = .decimal; f.maximumFractionDigits = 0
-        return f
-    }()
-    private static let centsAmountFormatter: NumberFormatter = {
-        let f = NumberFormatter(); f.numberStyle = .decimal
-        f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
-        return f
-    }()
+    /// One formatter per fraction-digit count any currency has (0, 2, 3), built
+    /// once: the calendar formats a cell per day.
+    private static let exactAmountFormatters: [Int: NumberFormatter] = Dictionary(
+        uniqueKeysWithValues: Set([0, 2] + Currencies.minorUnitExceptions.values).map { digits in
+            let f = NumberFormatter(); f.numberStyle = .decimal
+            f.minimumFractionDigits = digits; f.maximumFractionDigits = digits
+            return (digits, f)
+        })
 
     /// Format an amount already denominated in its own currency — no conversion,
     /// just format-or-mask. The privacy-aware replacement for calling

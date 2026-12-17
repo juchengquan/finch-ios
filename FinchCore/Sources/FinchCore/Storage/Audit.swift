@@ -194,16 +194,21 @@ public enum Audit {
                         detail: "ledger \(lid) trial balance is \(jsNum(s)), not 0"))
                 }
             }
-            // 10. balance-drift (cached vs derived from confirmed postings)
+            // 10. balance-drift (cached vs derived from confirmed postings), derived and
+            // compared at the precision the cache keeps (`recomputeAccountFromPostings`):
+            // 3 decimals for a 3-decimal currency, 2 otherwise (#926). At cents, a correct
+            // dinar balance ending in 5 fils read a cent off.
             if checkBalances {
                 let driftScope = ledgerId != nil ? "WHERE a.ledger_id = ?" : ""
+                let digits = Currencies.balanceDigitsSQL("a.currency")
                 for r in try Row.fetchAll(db, sql: """
                     SELECT * FROM (
                       SELECT a.id, a.current_balance AS cached, ROUND(COALESCE((
                                SELECT SUM(p.amount) FROM postings p JOIN entries e ON e.id = p.entry_id
-                                WHERE p.account_id = a.id AND e.status = 'confirmed'), 0), 2) AS derived
+                                WHERE p.account_id = a.id AND e.status = 'confirmed'), 0), \(digits)) AS derived,
+                             \(digits) AS digits
                         FROM accounts a \(driftScope)
-                    ) WHERE ROUND(cached - derived, 2) != 0
+                    ) WHERE ROUND(cached - derived, digits) != 0
                     """, arguments: bind) {
                     let id: String = r["id"]
                     problems.append(AuditProblem(code: .balanceDrift, entryId: nil,
@@ -219,7 +224,8 @@ public enum Audit {
 /// Format a double the way JS `Number.toString` does in the web's `detail`
 /// template literals: integers print without a decimal point (`-5`, not `-5.0`),
 /// non-integers print their shortest round-tripping form. The audit's numbers
-/// are `ROUND(…, 2)` results, so ≤ 2 decimals.
+/// are `ROUND(…, 2)` results (`ROUND(…, 3)` for a 3-decimal currency's balance),
+/// so ≤ 3 decimals.
 private func jsNum(_ d: Double) -> String {
     if d == d.rounded() && abs(d) < 1e15 { return String(Int64(d)) }
     return String(d)

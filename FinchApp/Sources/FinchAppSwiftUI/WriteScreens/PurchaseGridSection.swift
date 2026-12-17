@@ -107,7 +107,7 @@ struct PurchaseGridSection: View {
         Binding(
             get: {
                 guard let row = alloc.rows.first(where: { $0.id == key }), row.amount != 0 else { return "" }
-                return String(format: "%.2f", abs(row.amount))
+                return DecimalInput.text(abs(row.amount), currency: currency)   // the currency's own digits (#926)
             },
             set: { text in
                 if text.isEmpty { alloc.setAmount(key, nil) }

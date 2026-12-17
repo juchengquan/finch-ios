@@ -129,8 +129,8 @@ extension Selectors {
             let expense = expensePositive - refundPositive
             let net = deltas[m] ?? 0
             let fx = r2(net - income + expense - adjustment - interledger)
-            return NetWorthExplained(m: m, income: r2(income), expense: r2(expense),
-                                     adjustment: r2(adjustment), interledger: r2(interledger),
+            return NetWorthExplained(m: m, income: Currencies.roundSum(income), expense: Currencies.roundSum(expense),
+                                     adjustment: Currencies.roundSum(adjustment), interledger: Currencies.roundSum(interledger),
                                      fx: fx, net: r2(net))
         }
     }

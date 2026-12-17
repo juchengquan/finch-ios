@@ -125,10 +125,10 @@ extension Selectors {
             top.append(IncomeFlowCategory(id: "__other__", name: "Other", spent: restSpent, color: fallbackCatColor))
         }
         let spentTotal = ranked.reduce(0.0) { $0 + $1.spent }
-        let saved = Swift.max(0, r2(income - spentTotal))
+        let saved = Swift.max(0, Currencies.roundSum(income - spentTotal))
         return IncomeFlow(
-            income: r2(income),
-            categories: top.map { IncomeFlowCategory(id: $0.id, name: $0.name, spent: r2($0.spent), color: $0.color) },
+            income: Currencies.roundSum(income),
+            categories: top.map { IncomeFlowCategory(id: $0.id, name: $0.name, spent: Currencies.roundSum($0.spent), color: $0.color) },
             saved: saved)
     }
 
@@ -281,7 +281,7 @@ extension Selectors {
             && t.date >= start && t.date <= today {
             spent += -t.amount
         }
-        return r2(spent)
+        return Currencies.roundSum(spent)
     }
 
     // MARK: weeklyDigest
@@ -341,19 +341,19 @@ extension Selectors {
 
         if !everHadConfirmed { return nil }
 
-        let prev: Double? = prevHasAny ? r2(prevSpent) : nil
+        let prev: Double? = prevHasAny ? Currencies.roundSum(prevSpent) : nil
         let avgWeeks = weeksWithData.count
         let avg = avgWeeks > 0 ? r2(avgSum / Double(avgWeeks)) : 0
         // Deterministic: `byCat` is a Dictionary, so tie-break equal amounts by
         // categoryId to avoid run-to-run reordering.
         let topCategories = Array(byCat
-            .map { WeeklyTopCategory(categoryId: $0.key, amount: r2($0.value)) }
+            .map { WeeklyTopCategory(categoryId: $0.key, amount: Currencies.roundSum($0.value)) }
             .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.categoryId < $1.categoryId }
             .prefix(5))
 
         return WeeklyDigest(
             weekStart: weekStart, weekEnd: weekEnd,
-            spent: r2(spent), income: r2(income), net: r2(income - spent),
+            spent: Currencies.roundSum(spent), income: Currencies.roundSum(income), net: Currencies.roundSum(income - spent),
             prevSpent: prev,
             vsPrevPct: (prev != nil && prev! > 0) ? r2((spent - prev!) / prev!) : nil,
             avgSpent: avg, avgWeeks: avgWeeks,

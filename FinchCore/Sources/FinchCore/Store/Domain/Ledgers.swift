@@ -49,7 +49,7 @@ public enum Ledgers {
                     if let fx = fxCatId, catId == fx { continue }   // drop fx residue
                     let conv = try Entries.convertToBase(db, p["amount_base"], oldBase, newBase, entryDate)
                     // A split cell keeps what was typed into it; only its base value moves.
-                    legs.append(.category(Entries.CategoryLeg(categoryId: catId, amountBase: Entries.r2(conv.amountBase), memo: p["memo"], id: p["id"],
+                    legs.append(.category(Entries.CategoryLeg(categoryId: catId, amountBase: Currencies.roundToMinorUnits(conv.amountBase, for: newBase), memo: p["memo"], id: p["id"],
                                                               origAmount: p["orig_amount"], origCurrency: p["orig_currency"])))
                 }
             }

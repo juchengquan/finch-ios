@@ -2,12 +2,14 @@ import XCTest
 import GRDB
 @testable import FinchCore
 
-/// A base change re-locks each leg at the new base on its own, and the cents that
-/// disagree go on an fx rounding leg in the ledger's system fx category. That leg
+/// A base change re-locks each leg at the new base on its own, and what disagrees
+/// after rounding (here a yen) goes on an fx rounding leg in the ledger's system fx category. That leg
 /// is a residue, not a category: counted as one, a plain purchase read as a split,
 /// and re-categorising it (the sheet or the bulk action) silently did nothing.
 final class FxResidueRecategorizeTests: XCTestCase {
-    /// A USD ledger, a euro card, a €9.99 grocery purchase — then the base moves to yen.
+    /// A USD ledger, a euro card, a €12.49 grocery purchase — then the base moves to
+    /// yen. (Not €9.99: since #926 a yen base keeps whole yen, and €9.99's two legs
+    /// now round to the same yen, leaving no fx leg to test.)
     private func seeded() throws -> (DatabaseQueue, posting: String) {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
@@ -24,7 +26,7 @@ final class FxResidueRecategorizeTests: XCTestCase {
             try db.execute(sql: "INSERT INTO exchange_rates (date,currency,rate) VALUES ('2026-05-01','JPY',0.0067)")
         }
         try Apply.apply(dbQueue: q, action: "addTransaction", args: Args([
-            "ledgerId": .string("l1"), "accountId": .string("a1"), "amount": .double(-9.99),
+            "ledgerId": .string("l1"), "accountId": .string("a1"), "amount": .double(-12.49),
             "merchant": .string("Market"), "categoryId": .string("food"), "date": .string("2026-05-01"),
             "skipRules": .bool(true)]))
         try Apply.apply(dbQueue: q, action: "changeLedgerBase", args: Args(["ledgerId": .string("l1"), "newBase": .string("JPY")]))

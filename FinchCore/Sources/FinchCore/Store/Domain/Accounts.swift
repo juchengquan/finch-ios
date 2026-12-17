@@ -98,15 +98,16 @@ public enum Accounts {
     static func setOpening(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let id: String; let amount: Double; let date: String? }
         let a = try args.to(A.self)
-        guard let ledgerId = try String.fetchOne(
-            db, sql: "SELECT ledger_id FROM accounts WHERE id = ?", arguments: [a.id]) else {
+        guard let acct = try Row.fetchOne(
+            db, sql: "SELECT ledger_id, currency FROM accounts WHERE id = ?", arguments: [a.id]) else {
             throw I18nError("error.notFound.account", [:], "Account not found")
         }
+        let ledgerId: String = acct["ledger_id"]
         let entryId = "open-\(a.id)"
         let existingDate = try String.fetchOne(
             db, sql: "SELECT date FROM entries WHERE id = ?", arguments: [entryId])
         if existingDate != nil { try Entries.deleteEntry(db, entryId) }
-        if Entries.r2(a.amount) != 0 {
+        if Currencies.roundToMinorUnits(a.amount, for: acct["currency"] as String) != 0 {
             // An explicit date wins; otherwise keep the date the opening entry
             // already had, and only fall back to today for an account that never
             // had one. Editing just the amount must not silently re-date the

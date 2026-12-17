@@ -20,6 +20,7 @@
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-fun','yen',NULL,'Fun','expense',1,NULL,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('y1','yen','y1','cash','JPY',0,0,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('y2','yen','y2','cash','JPY',0,1,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('yu1','yen','yu1','cash','USD',0,2,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO ledgers (id,name,base_currency,is_default,created_at,updated_at) VALUES ('dinar','dinar','BHD',0,datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-open','dinar',NULL,'Opening balance','equity',9000,'opening',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-adj','dinar',NULL,'Balance adjustment','equity',9001,'adjustment',datetime('now'),datetime('now'))",
@@ -1040,6 +1041,149 @@
         "merchant": "Gold souq",
         "categoryId": "d-fun",
         "date": "2026-06-04",
+        "skipRules": true
+      },
+      "expectError": "error.split.accountsMismatch"
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accounts": [
+          {
+            "accountId": "d1",
+            "amount": -3.772
+          },
+          {
+            "accountId": "d2",
+            "amount": -7.175
+          }
+        ],
+        "currency": "USD",
+        "amount": -29.01,
+        "merchant": "Gold souq",
+        "categoryId": "d-fun",
+        "date": "2026-06-04",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accountId": "d2",
+        "amount": -1.234,
+        "merchant": "Bakery",
+        "categoryId": "d-food",
+        "date": "2026-06-05",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accountId": "d2",
+        "amount": -1.234,
+        "merchant": "Bakery 2",
+        "categoryId": "d-food",
+        "date": "2026-06-05",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accountId": "d2",
+        "amount": -1.234,
+        "merchant": "Bakery 3",
+        "categoryId": "d-food",
+        "date": "2026-06-05",
+        "skipRules": true,
+        "cleared": true
+      }
+    },
+    {
+      "action": "setTransactionSplits",
+      "args": {
+        "id": "$lastAccountPosting",
+        "splits": [
+          {
+            "categoryId": "d-food",
+            "amount": -0.611
+          },
+          {
+            "categoryId": "d-fun",
+            "amount": -0.623
+          }
+        ]
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accountId": "du1",
+        "amount": -10.01,
+        "merchant": "Airport",
+        "categoryId": "d-fun",
+        "date": "2026-06-06",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "createTransfer",
+      "args": {
+        "fromAccountId": "d1",
+        "toAccountId": "d2",
+        "fromAmount": 1.234,
+        "date": "2026-06-07"
+      }
+    },
+    {
+      "action": "updateTransfer",
+      "args": {
+        "id": "$lastAccountPosting",
+        "patch": {
+          "fromAmount": 2.468
+        }
+      }
+    },
+    {
+      "action": "reconcileAccount",
+      "args": {
+        "accountId": "d2",
+        "statementBalance": -3.703,
+        "statementDate": "2026-06-30",
+        "postAdjustment": true
+      }
+    },
+    {
+      "action": "adjustAccountBalance",
+      "args": {
+        "accountId": "d1",
+        "targetBalance": -5.555,
+        "date": "2026-06-30"
+      }
+    },
+    {
+      "action": "setExchangeRate",
+      "args": {
+        "date": "2026-06-01",
+        "currency": "JPY",
+        "rate": 0.0067
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "yen",
+        "accountId": "yu1",
+        "amount": -10.01,
+        "merchant": "Vending",
+        "categoryId": "y-food",
+        "date": "2026-06-06",
         "skipRules": true
       }
     }
@@ -2243,9 +2387,9 @@
           {
             "account_id": null,
             "category_id": "y-food",
-            "amount": "600.240000",
+            "amount": "600.000000",
             "currency": "JPY",
-            "amount_base": "600.240000",
+            "amount_base": "600.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2256,9 +2400,9 @@
           {
             "account_id": null,
             "category_id": "y-fun",
-            "amount": "399.760000",
+            "amount": "400.000000",
             "currency": "JPY",
-            "amount_base": "399.760000",
+            "amount_base": "400.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2357,9 +2501,9 @@
           {
             "account_id": "y2",
             "category_id": null,
-            "amount": "-400.400000",
+            "amount": "-400.000000",
             "currency": "JPY",
-            "amount_base": "-400.400000",
+            "amount_base": "-400.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2370,9 +2514,9 @@
           {
             "account_id": null,
             "category_id": "y-fun",
-            "amount": "1000.400000",
+            "amount": "1000.000000",
             "currency": "JPY",
-            "amount_base": "1000.400000",
+            "amount_base": "1000.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2403,7 +2547,7 @@
             "category_id": null,
             "amount": "-10.000000",
             "currency": "USD",
-            "amount_base": "-3.770000",
+            "amount_base": "-3.774000",
             "exchange_rate": "0.377358",
             "orig_amount": null,
             "orig_currency": null,
@@ -2416,7 +2560,7 @@
             "category_id": null,
             "amount": "-19.010000",
             "currency": "USD",
-            "amount_base": "-7.170000",
+            "amount_base": "-7.174000",
             "exchange_rate": "0.377358",
             "orig_amount": null,
             "orig_currency": null,
@@ -2427,9 +2571,9 @@
           {
             "account_id": null,
             "category_id": "d-fun",
-            "amount": "10.940000",
+            "amount": "10.948000",
             "currency": "BHD",
-            "amount_base": "10.940000",
+            "amount_base": "10.948000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2458,9 +2602,9 @@
           {
             "account_id": "y2",
             "category_id": null,
-            "amount": "-1000.300000",
+            "amount": "-1000.000000",
             "currency": "JPY",
-            "amount_base": "-1000.300000",
+            "amount_base": "-1000.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2471,9 +2615,9 @@
           {
             "account_id": null,
             "category_id": "y-food",
-            "amount": "1000.300000",
+            "amount": "1000.000000",
             "currency": "JPY",
-            "amount_base": "1000.300000",
+            "amount_base": "1000.000000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2546,9 +2690,9 @@
           {
             "account_id": "d1",
             "category_id": null,
-            "amount": "-3.770000",
+            "amount": "-3.772000",
             "currency": "BHD",
-            "amount_base": "-3.770000",
+            "amount_base": "-3.772000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2559,9 +2703,9 @@
           {
             "account_id": "d2",
             "category_id": null,
-            "amount": "-7.180000",
+            "amount": "-7.175000",
             "currency": "BHD",
-            "amount_base": "-7.180000",
+            "amount_base": "-7.175000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
@@ -2572,15 +2716,380 @@
           {
             "account_id": null,
             "category_id": "d-fun",
-            "amount": "10.950000",
+            "amount": "10.947000",
             "currency": "BHD",
-            "amount_base": "10.950000",
+            "amount_base": "10.947000",
             "exchange_rate": "1.000000",
             "orig_amount": null,
             "orig_currency": null,
             "memo": null,
             "cleared": false,
             "sort_order": 2
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-05",
+        "time": null,
+        "description": "Bakery 2",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "-1.234000",
+            "currency": "BHD",
+            "amount_base": "-1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-food",
+            "amount": "1.234000",
+            "currency": "BHD",
+            "amount_base": "1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-05",
+        "time": null,
+        "description": "Bakery 3",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "-1.234000",
+            "currency": "BHD",
+            "amount_base": "-1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": true,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-food",
+            "amount": "0.611000",
+            "currency": "BHD",
+            "amount_base": "0.611000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          },
+          {
+            "account_id": null,
+            "category_id": "d-fun",
+            "amount": "0.623000",
+            "currency": "BHD",
+            "amount_base": "0.623000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 2
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-05",
+        "time": null,
+        "description": "Bakery",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "-1.234000",
+            "currency": "BHD",
+            "amount_base": "-1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-food",
+            "amount": "1.234000",
+            "currency": "BHD",
+            "amount_base": "1.234000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-06",
+        "time": null,
+        "description": "Airport",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "du1",
+            "category_id": null,
+            "amount": "-10.010000",
+            "currency": "USD",
+            "amount_base": "-3.777000",
+            "exchange_rate": "0.377358",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-fun",
+            "amount": "3.777000",
+            "currency": "BHD",
+            "amount_base": "3.777000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-06",
+        "time": null,
+        "description": "Vending",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yu1",
+            "category_id": null,
+            "amount": "-10.010000",
+            "currency": "USD",
+            "amount_base": "-1494.000000",
+            "exchange_rate": "149.253731",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-food",
+            "amount": "1494.000000",
+            "currency": "JPY",
+            "amount_base": "1494.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-07",
+        "time": null,
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d1",
+            "category_id": null,
+            "amount": "-2.468000",
+            "currency": "BHD",
+            "amount_base": "-2.468000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to d2",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "2.468000",
+            "currency": "BHD",
+            "amount_base": "2.468000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from d1",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-30",
+        "time": null,
+        "description": "Balance adjustment",
+        "kind": "adjustment",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d1",
+            "category_id": null,
+            "amount": "10.685000",
+            "currency": "BHD",
+            "amount_base": "10.685000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-adj",
+            "amount": "-10.685000",
+            "currency": "BHD",
+            "amount_base": "-10.685000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-30",
+        "time": null,
+        "description": "Reconciliation adjustment",
+        "kind": "adjustment",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "d2",
+            "category_id": null,
+            "amount": "-2.469000",
+            "currency": "BHD",
+            "amount_base": "-2.469000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": true,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-adj",
+            "amount": "2.469000",
+            "currency": "BHD",
+            "amount_base": "2.469000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
           }
         ]
       }
@@ -2697,7 +3206,7 @@
         "name": "d1",
         "type": "cash",
         "currency": "BHD",
-        "current_balance": "-13.770000",
+        "current_balance": "-5.555000",
         "sort_order": 0,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -2711,12 +3220,12 @@
         "name": "d2",
         "type": "cash",
         "currency": "BHD",
-        "current_balance": "-7.180000",
+        "current_balance": "-10.878000",
         "sort_order": 1,
         "include_in_net_worth": 1,
         "is_active": 1,
         "archived": false,
-        "last_reconciled_at": null
+        "last_reconciled_at": "2026-06-30"
       },
       {
         "id": "du1",
@@ -2725,7 +3234,7 @@
         "name": "du1",
         "type": "cash",
         "currency": "USD",
-        "current_balance": "-10.000000",
+        "current_balance": "-20.010000",
         "sort_order": 2,
         "include_in_net_worth": 1,
         "is_active": 1,
@@ -2767,12 +3276,26 @@
         "name": "y2",
         "type": "cash",
         "currency": "JPY",
-        "current_balance": "-1400.700000",
+        "current_balance": "-1400.000000",
         "sort_order": 1,
         "include_in_net_worth": 1,
         "is_active": 1,
         "archived": false,
         "last_reconciled_at": "2026-06-30"
+      },
+      {
+        "id": "yu1",
+        "ledger_id": "yen",
+        "group_id": null,
+        "name": "yu1",
+        "type": "cash",
+        "currency": "USD",
+        "current_balance": "-10.010000",
+        "sort_order": 2,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
       }
     ],
     "categories": [
@@ -3038,6 +3561,12 @@
         "date": "2026-06-01",
         "currency": "BHD",
         "rate": "2.650000",
+        "source": null
+      },
+      {
+        "date": "2026-06-01",
+        "currency": "JPY",
+        "rate": "0.006700",
         "source": null
       },
       {

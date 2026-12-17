@@ -158,6 +158,10 @@ public final class FinchStore: ObservableObject {
         /// The kept copy this pack was made from, if any: forcing it in spares it
         /// from the cap like a restore does (`UnopenedCopies.keep`).
         var sparingKeptCopy: String? = nil
+        /// What the pack holds (design §7.4): Force import's confirmation judges it
+        /// against the live ledger as it is then, and one confirmation covers both
+        /// warnings (`forceImportOverwriteVerdict`).
+        var packVec: LedgerTimeline.Vec = [:]
     }
     /// Published: the About screens offer Force import only while a pack is held.
     @Published var pendingRejected: PendingRejected?
@@ -417,17 +421,18 @@ public final class FinchStore: ObservableObject {
     /// Minimal starter so a brand-new install can write immediately (per the
     /// first-launch product decision): one default Personal/USD ledger, a Cash
     /// account, and Food/Transport/Shopping/Income categories — all through the
-    /// chokepoint so the system categories + invariants are seeded correctly.
-    private func seedMinimalStarter(_ q: DatabaseQueue) throws {
+    /// chokepoint so the system categories + invariants are seeded correctly. Ambient: a new
+    /// ledger's starter rows are not the user's changes (design §7.2).
+    func seedMinimalStarter(_ q: DatabaseQueue) throws {
         try Apply.apply(dbQueue: q, action: "createLedger",
-                        args: Args(["id": .string("personal"), "name": .string("Personal"), "base": .string("USD")]))
-        try Apply.apply(dbQueue: q, action: "setDefaultLedger", args: Args(["id": .string("personal")]))
+                        args: Args(["id": .string("personal"), "name": .string("Personal"), "base": .string("USD")]), origin: .ambient)
+        try Apply.apply(dbQueue: q, action: "setDefaultLedger", args: Args(["id": .string("personal")]), origin: .ambient)
         try Apply.apply(dbQueue: q, action: "createAccount", args: Args([
             "id": .string("cash"), "ledgerId": .string("personal"),
-            "name": .string("Cash"), "type": .string("cash"), "currency": .string("USD")]))
+            "name": .string("Cash"), "type": .string("cash"), "currency": .string("USD")]), origin: .ambient)
         for (name, kind) in [("Food", "expense"), ("Transport", "expense"), ("Shopping", "expense"), ("Income", "income")] {
             try Apply.apply(dbQueue: q, action: "createCategory",
-                            args: Args(["ledgerId": .string("personal"), "name": .string(name), "type": .string(kind)]))
+                            args: Args(["ledgerId": .string("personal"), "name": .string(name), "type": .string(kind)]), origin: .ambient)
         }
     }
 
@@ -437,22 +442,25 @@ public final class FinchStore: ObservableObject {
     /// Route a write through the FinchCore chokepoint, then re-project the active
     /// ledger so the published state reflects the change. Throws `I18nError` on a
     /// rejected mutation (forms surface `.message`). Every write screen calls this.
-    public func apply(_ action: ActionName, _ args: Args) throws {
-        _ = try applyReturningId(action, args)
+    ///
+    /// `origin` is the user's unless the app is acting on its own (design §7.2): an
+    /// ambient write isn't counted for the overwrite warning.
+    public func apply(_ action: ActionName, _ args: Args, origin: Apply.Origin = .user) throws {
+        _ = try applyReturningId(action, args, origin: origin)
     }
 
     /// Like `apply`, returning the new entry id for `addTransaction` (nil otherwise).
     @discardableResult
-    public func applyReturningId(_ action: ActionName, _ args: Args) throws -> String? {
-        try write(action, args) { try Apply.applyReturningId(dbQueue: $0, action: action.rawValue, args: args) }
+    public func applyReturningId(_ action: ActionName, _ args: Args, origin: Apply.Origin = .user) throws -> String? {
+        try write(action, args) { try Apply.applyReturningId(dbQueue: $0, action: action.rawValue, args: args, origin: origin) }
     }
 
     /// Like `apply`, returning how many rows the action created — only the copy
     /// actions report a real count (see `Apply.applyReturningCount`), which the
     /// Categories/Tags copy affordances use to confirm "N added".
     @discardableResult
-    public func applyReturningCount(_ action: ActionName, _ args: Args) throws -> Int {
-        try write(action, args) { try Apply.applyReturningCount(dbQueue: $0, action: action.rawValue, args: args) }
+    public func applyReturningCount(_ action: ActionName, _ args: Args, origin: Apply.Origin = .user) throws -> Int {
+        try write(action, args) { try Apply.applyReturningCount(dbQueue: $0, action: action.rawValue, args: args, origin: origin) }
     }
 
     /// The one write path: run `body` through the FinchCore chokepoint, then fire
@@ -475,14 +483,15 @@ public final class FinchStore: ObservableObject {
     /// MainActor and jammed the UI for seconds right after foregrounding
     /// (audit 2026-07-22). A failing op is skipped (matching the FX path's old
     /// per-row `try?`), so one bad row can't sink the rest; returns how many
-    /// applied. No ops applied → no side effects at all.
+    /// applied. No ops applied → no side effects at all. `origin` as for `apply`:
+    /// the rate updater's batch is ambient.
     @discardableResult
-    public func applyBatch(_ ops: [(action: ActionName, args: Args)]) -> Int {
+    public func applyBatch(_ ops: [(action: ActionName, args: Args)], origin: Apply.Origin = .user) -> Int {
         guard let q = dbQueue, !ops.isEmpty else { return 0 }
         var applied: [(ActionName, Args)] = []
         for op in ops {
             do {
-                _ = try Apply.applyReturningId(dbQueue: q, action: op.action.rawValue, args: op.args)
+                _ = try Apply.applyReturningId(dbQueue: q, action: op.action.rawValue, args: op.args, origin: origin)
                 applied.append((op.action, op.args))
             } catch { continue }   // skip the bad row, keep the rest
         }

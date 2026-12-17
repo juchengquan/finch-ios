@@ -38,7 +38,7 @@ final class PackOffMainTests: XCTestCase {
         XCTAssertEqual(Set(try clones()).subtracting(before), [])
 
         // And the pack is still a whole one: it imports cleanly.
-        try await store.loadPack(from: bytes)
+        try await store.loadPack(from: bytes, confirmOverwrite: true)
         XCTAssertFalse(store.accounts.isEmpty)
     }
 }

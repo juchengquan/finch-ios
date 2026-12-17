@@ -171,7 +171,7 @@ final class TxRowColumnBackgroundWiringTests: XCTestCase {
             try store.apply(.addTransaction, Args([
                 "ledgerId": .string(store.activeLedgerId), "accountId": .string(account.id),
                 "amount": .double(-Double(i + 1)), "merchant": .string("Reuse \(i)"),
-                "date": .string(store.wallToday)]))
+                "date": .string(store.wallToday)]), origin: .ambient)
         }
 
         let feed = ActivityFeedVC(onSelect: { _ in })

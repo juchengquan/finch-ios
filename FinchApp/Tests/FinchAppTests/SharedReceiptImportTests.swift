@@ -15,7 +15,7 @@ final class SharedReceiptImportTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         // A row dated after today sits at the top of the list — where the set-diff looked.
         let account = try XCTUnwrap(store.accounts.first)
         try store.apply(.addTransaction, Args([
@@ -66,7 +66,7 @@ final class SharedReceiptImportTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let fm = FileManager.default
         try fm.createDirectory(at: AppGroup.pendingManifestsDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: AppGroup.pendingFilesDir, withIntermediateDirectories: true)
@@ -113,7 +113,7 @@ final class SharedReceiptImportTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let account = try XCTUnwrap(store.accounts.first)
         store.isHydrating = true
         store.reprojectActiveLedger()          // the launch projection starts in the background

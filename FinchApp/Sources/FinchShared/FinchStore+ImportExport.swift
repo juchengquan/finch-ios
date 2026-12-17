@@ -10,8 +10,30 @@ import WidgetKit
 /// is `internal` on the core type.
 extension FinchStore {
 
-    /// Import pipeline. Throws `PackError` on any failure; on `auditFailed` the
-    /// live DB is UNTOUCHED (the gate is pre-swap).
+    /// An import staged, checked and judged (design §7.5), and not yet swapped in. The
+    /// screens ask the user when `verdict` warns, then back up the current data
+    /// (`AutoBackupManager.flush`) and `commitImport`, or `discardImport` it.
+    public struct StagedImport: Sendable {
+        let pack: StagedPack
+        let sparingKeptCopy: String?
+        /// The overwrite warning (§7.4): what the import would lose, against the live
+        /// ledger as it was when this was staged.
+        public let verdict: LedgerTimeline.Verdict
+    }
+
+    /// The overwrite warning, as an error: the import would lose changes the backup
+    /// doesn't have. Nothing was backed up, swapped or changed. `count` is nil when it
+    /// can't be known (a ledger from before the warning existed, or one an older finch
+    /// opened since).
+    public struct OverwriteWarning: LocalizedError, Equatable {
+        public let count: Int64?
+        public var errorDescription: String? { RestoreWording.overwriteMessage(count: count) }
+    }
+
+    /// Import pipeline, phase 1 (design §7.5): unpack, check, upgrade and audit the pack
+    /// off the live database, then judge it against the live ledger. Throws `PackError`
+    /// on any failure; on `auditFailed` the pack is held for Force import, with what it
+    /// holds. Nothing the user has is touched.
     ///
     /// `sparingKeptCopy` names the kept copy the pack was made from, when a kept
     /// copy is being restored: replacing a file that couldn't be opened keeps a copy
@@ -19,8 +41,7 @@ extension FinchStore {
     ///
     /// Steps 1–4 unzip, hash, migrate and audit the whole pack, which takes real
     /// time on a large one; they run off the main actor so the app stays
-    /// responsive meanwhile. Only the swap, which replaces the live database the
-    /// screens read, comes back to it.
+    /// responsive meanwhile.
     ///
     /// Starting it lets go of a pack held for Force import, whatever this one comes
     /// to (#897): Force import only ever offers the most recent attempt, never an
@@ -29,10 +50,10 @@ extension FinchStore {
     /// `keptCopyRestoreBytes`, `importFileBytes(at:)`).
     ///
     /// Another import can finish while this one stages, holding its own rejected
-    /// pack. If this one is then rejected or swapped in, it replaces that pack and
-    /// its folder goes too; if this one fails while staging, the other stays held,
-    /// as the import that finished last.
-    public func loadPack(from data: Data, sparingKeptCopy: String? = nil) async throws {
+    /// pack. If this one is then rejected, it replaces that pack and its folder goes
+    /// too; if this one fails while staging, the other stays held, as the import that
+    /// finished last.
+    public func stageImport(from data: Data, sparingKeptCopy: String? = nil) async throws -> StagedImport {
         dropPendingRejected()
         isImporting = true
         defer { isImporting = false }
@@ -48,16 +69,57 @@ extension FinchStore {
                 stagedDB: staged.dbPath,
                 stagedAttachments: staged.attachmentsDir,
                 problems: staged.problems,
-                sparingKeptCopy: sparingKeptCopy)
+                sparingKeptCopy: sparingKeptCopy,
+                packVec: staged.packVec)
             throw PackError.auditFailed(staged.problems)
         }
+        return StagedImport(pack: staged, sparingKeptCopy: sparingKeptCopy,
+                            verdict: overwriteVerdict(packVec: staged.packVec))
+    }
 
-        // 5. atomic swap → re-open → project.
+    /// Import pipeline, phase 2: the atomic swap → re-open → project. The caller has
+    /// asked about `verdict` and backed the current data up first.
+    public func commitImport(_ staged: StagedImport) throws {
         dropPendingRejected()
-        try swapInAndProject(stagedDB: staged.dbPath,
-                             stagedAttachments: staged.attachmentsDir,
-                             problems: staged.problems,
-                             sparingKeptCopy: sparingKeptCopy)
+        try swapInAndProject(stagedDB: staged.pack.dbPath,
+                             stagedAttachments: staged.pack.attachmentsDir,
+                             problems: staged.pack.problems,
+                             sparingKeptCopy: staged.sparingKeptCopy)
+    }
+
+    /// The user chose not to import it: its staging folder, a full copy of a ledger, goes.
+    public func discardImport(_ staged: StagedImport) {
+        Self.removeStaging(holding: staged.pack.dbPath)
+    }
+
+    /// Both phases, for a caller with no one to ask: an import that would lose changes is
+    /// refused with `OverwriteWarning` (and its staging removed) unless `confirmOverwrite`.
+    public func loadPack(from data: Data, sparingKeptCopy: String? = nil, confirmOverwrite: Bool = false) async throws {
+        let staged = try await stageImport(from: data, sparingKeptCopy: sparingKeptCopy)
+        if case .warn(let count) = staged.verdict, !confirmOverwrite {
+            discardImport(staged)
+            throw OverwriteWarning(count: count)
+        }
+        try commitImport(staged)
+    }
+
+    /// The overwrite verdict (design §7.4) for a pack holding `packVec`, against the live
+    /// ledger now. A ledger this build refused or holds was never opened: a copy of it is
+    /// kept on replace (`atomicSwap`), so it is OK (rule 1). Only that: a ledger that isn't
+    /// open for another reason (a failed swap whose reopen failed too) gets no kept copy,
+    /// so it warns without a count, as one whose timeline can't be read does.
+    func overwriteVerdict(packVec: LedgerTimeline.Vec) -> LedgerTimeline.Verdict {
+        if liveFileUnopened { return LedgerTimeline.verdict(live: .unopened, pack: packVec) }
+        guard let q = dbQueue else { return LedgerTimeline.verdict(live: .read(.unreadable), pack: packVec) }
+        let live = (try? q.read { try LedgerTimeline.read($0) }) ?? .unreadable
+        return LedgerTimeline.verdict(live: .read(live), pack: packVec)
+    }
+
+    /// The overwrite verdict for the pack held for Force import, against the live ledger
+    /// now; nil when none is held. Its confirmation says both: the audit problems and,
+    /// when this warns, the changes it would lose.
+    public var forceImportOverwriteVerdict: LedgerTimeline.Verdict? {
+        pendingRejected.map { overwriteVerdict(packVec: $0.packVec) }
     }
 
     /// A pack unpacked into a staging directory, migrated and audited, and not yet
@@ -66,6 +128,9 @@ extension FinchStore {
         let dbPath: URL
         let attachmentsDir: URL
         let problems: [Audit.AuditProblem]
+        /// What the pack holds (design §7.4), read after every step and before the copy's
+        /// own timeline was started.
+        let packVec: LedgerTimeline.Vec
     }
 
     /// Import steps 1–4, touching nothing the store owns. Every import path comes
@@ -108,14 +173,19 @@ extension FinchStore {
 
         // 4. audit. The gate itself is the caller's: a rejected pack is kept. The
         //    copy records it (§2.6.2 step 4), Force import or not, with its mirror
-        //    restored and lowered_pending back to 0, so it goes live recovered.
+        //    restored and lowered_pending back to 0, so it goes live recovered. What
+        //    it holds is read now, for the overwrite verdict, and the copy starts a
+        //    timeline of its own holding that (§7.1). Renewing before the verdict is
+        //    the same as after: a refused import's staging is removed.
         let problems = try Audit.run(on: stagedQueue)
-        try LoweredRecovery.finish(stagedQueue, now: Migrations.nowISO(),
-                                   problems: problems.map(LoweredRecovery.Problem.init))
+        let packVec = LedgerTimeline.vec(try stagedQueue.read { try LedgerTimeline.read($0) })
+        try LoweredRecovery.finishImport(stagedQueue, now: Migrations.nowISO(),
+                                         problems: problems.map(LoweredRecovery.Problem.init),
+                                         instanceId: UUID().uuidString.lowercased(), packVec: packVec)
         try? stagedQueue.close()
         staged = true
         return StagedPack(dbPath: extracted.dbPath, attachmentsDir: extracted.attachmentsDir,
-                          problems: problems)
+                          problems: problems, packVec: packVec)
     }
 
     /// Where `stage` unpacks each pack, in a folder of its own named

@@ -15,7 +15,7 @@ final class DeleteUndoTests: XCTestCase {
     @MainActor
     private func loaded() async throws -> FinchStore {
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: fixture("sample")))
+        try await store.loadPack(from: try Data(contentsOf: fixture("sample")), confirmOverwrite: true)
         XCTAssertNil(store.deleteUndo)
         return store
     }

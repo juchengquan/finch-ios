@@ -137,7 +137,7 @@ final class ReviewQueueTests: XCTestCase {
     @MainActor
     func test_markReviewed_stamps_exactly_the_rows_passed() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: fixture("sample")))
+        try await store.loadPack(from: try Data(contentsOf: fixture("sample")), confirmOverwrite: true)
         let ledger = store.activeLedgerId
         let queue = store.txns.filter { ($0.ledgerId ?? "personal") == ledger && ReviewQueue.needsReview($0) }
         try XCTSkipIf(queue.count < 3, "fixture needs at least three unreviewed rows")
@@ -196,7 +196,7 @@ final class ReviewQueueTests: XCTestCase {
                         exportedFrom: nil, rowCounts: [:])))
 
         let store = FinchStore()
-        try await store.loadPack(from: pack.bytes)
+        try await store.loadPack(from: pack.bytes, confirmOverwrite: true)
         XCTAssertFalse(store.txns.isEmpty)
         XCTAssertTrue(store.txns.allSatisfy { $0.pending == true || $0.reviewedAt != nil })
         XCTAssertEqual(ReviewQueue.count(store.txns, ledgerId: store.activeLedgerId), 0)

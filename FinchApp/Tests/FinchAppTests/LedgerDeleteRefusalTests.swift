@@ -13,7 +13,7 @@ final class LedgerDeleteRefusalTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let ledgerId = "tokyo-\(UUID().uuidString.prefix(6))"
         try store.apply(.createLedger, Args(["id": .string(ledgerId), "name": .string("Tokyo"), "base": .string("JPY")]))
         try store.apply(.createAccount, Args([

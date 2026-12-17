@@ -87,7 +87,7 @@ final class MigrationFailedTests: XCTestCase {
                       "the Backups screen lists the on-device backup")
         let data = try Data(contentsOf: backups.url(forName: name))
         await backups.flush()   // nothing to back up: it must step aside, not block
-        try await store.loadPack(from: data)
+        try await store.loadPack(from: data, confirmOverwrite: true)
 
         let q = try XCTUnwrap(store.dbQueue, "the restored backup is the open database")
         let accounts = try await q.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM accounts") }
@@ -154,7 +154,7 @@ final class MigrationFailedTests: XCTestCase {
         let store = try storeAfterAFailedUpgrade()
         let dir = store.liveDBURL.deletingLastPathComponent()
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
         let kept = keptCopies(beside: store)
         XCTAssertEqual(kept.count, 1, "one copy of the file that couldn't be opened: \(kept)")
         let copy = dir.appendingPathComponent(try XCTUnwrap(kept.first))
@@ -163,7 +163,7 @@ final class MigrationFailedTests: XCTestCase {
 
         // The second restore replaces an open database: the usual path, no new copy,
         // and the first copy is still there.
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
         XCTAssertEqual(keptCopies(beside: store), kept)
         XCTAssertTrue(try isTheFileThatFailed(copy))
     }
@@ -175,7 +175,7 @@ final class MigrationFailedTests: XCTestCase {
         try wal.write(to: URL(fileURLWithPath: live.path + "-wal"))
         try shm.write(to: URL(fileURLWithPath: live.path + "-shm"))
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let copy = live.deletingLastPathComponent().appendingPathComponent(
             try XCTUnwrap(keptCopies(beside: store).first)).path
@@ -199,7 +199,7 @@ final class MigrationFailedTests: XCTestCase {
         let journal = Self.staleJournal
         try journal.write(to: URL(fileURLWithPath: live.path + "-journal"))
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let copy = live.deletingLastPathComponent().appendingPathComponent(
             try XCTUnwrap(keptCopies(beside: store).first)).path
@@ -216,7 +216,7 @@ final class MigrationFailedTests: XCTestCase {
         XCTAssertNotNil(store.dbQueue)
         try Self.staleJournal.write(to: URL(fileURLWithPath: store.liveDBURL.path + "-journal"))
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.liveDBURL.path + "-journal"))
     }
@@ -232,7 +232,7 @@ final class MigrationFailedTests: XCTestCase {
         }
         try Data("old wal".utf8).write(to: dir.appendingPathComponent(older[0] + "-wal"))
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let kept = keptCopies(beside: store)
         XCTAssertEqual(kept.count, 3, "\(kept)")
@@ -255,7 +255,7 @@ final class MigrationFailedTests: XCTestCase {
             try Data("future".utf8).write(to: dir.appendingPathComponent(name))
         }
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let kept = keptCopies(beside: store)
         XCTAssertEqual(kept.count, 3, "\(kept)")
@@ -270,7 +270,7 @@ final class MigrationFailedTests: XCTestCase {
         let dirty = try Data(contentsOf: try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "dirty", withExtension: "finch", subdirectory: "Fixtures/roundtrip")))
         do {
-            try await store.loadPack(from: dirty)
+            try await store.loadPack(from: dirty, confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
         XCTAssertTrue(keptCopies(beside: store).isEmpty, "nothing was swapped yet")
@@ -306,7 +306,7 @@ final class MigrationFailedTests: XCTestCase {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: live.path) }
 
         do {
-            try await store.loadPack(from: try sampleBackup())
+            try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
             XCTFail("expected the swap to stop")
         } catch {
             // Owner's decision (2026-12-14): still refused, said in plain words. The
@@ -347,7 +347,7 @@ final class MigrationFailedTests: XCTestCase {
         }
         // Marks the database being replaced, so the `.bak` can be told from the backup.
         try await XCTUnwrap(store.dbQueue).write { try $0.execute(sql: "CREATE TABLE replaced_marker (x)") }
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let bak = URL(fileURLWithPath: store.liveDBURL.path + ".bak")
         XCTAssertTrue(try Self.hasMarker(bak), "the .bak holds the database that was replaced")
@@ -388,7 +388,7 @@ final class MigrationFailedTests: XCTestCase {
     func test_aRestoreWhoseUpgradeFailsSaysToUpdateFinch() async throws {
         let store = try storeAfterAFailedUpgrade()
         do {
-            try await store.loadPack(from: try unupgradableBackup())
+            try await store.loadPack(from: try unupgradableBackup(), confirmOverwrite: true)
             XCTFail("expected the staged upgrade to fail")
         } catch {
             guard case PackError.migrationFailed = error else { return XCTFail("\(error)") }

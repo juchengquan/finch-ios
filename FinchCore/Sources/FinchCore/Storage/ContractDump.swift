@@ -127,8 +127,10 @@ public enum CanonicalJSON {
         case let n as NSNumber:
             if CFGetTypeID(n) == CFBooleanGetTypeID() { out += n.boolValue ? "true" : "false"; return }
             let d = n.doubleValue
-            guard d == d.rounded(), abs(d) <= 9_007_199_254_740_991 else {
-                throw NotCanonical(description: "canonical JSON holds integers only, got \(n)")
+            // Up to 2^53 inclusive: every such integer is exact, and 2^53 is the lineage's
+            // sentinel (§7.1). Above it two integers can share one number.
+            guard d == d.rounded(), abs(d) <= 9_007_199_254_740_992 else {
+                throw NotCanonical(description: "canonical JSON holds integers up to 2^53 only, got \(n)")
             }
             out += String(n.int64Value)
         case let s as String:

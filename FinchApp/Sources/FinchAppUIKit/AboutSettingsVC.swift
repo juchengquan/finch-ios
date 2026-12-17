@@ -217,7 +217,7 @@ final class AboutSettingsVC: UIViewController {
     private func confirmForceImport() {
         let alert = UIAlertController(
             title: String(localized: "Force import?"),
-            message: String(localized: "This replaces your live database with the audit-rejected pack and cannot be undone."),
+            message: RestoreWording.forceImportMessage(overwrite: store.forceImportOverwriteVerdict),
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: String(localized: "Replace data"), style: .destructive) { [weak self] _ in

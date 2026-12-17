@@ -10,7 +10,7 @@ final class ImportSwapFailureTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let before = try XCTUnwrap(store.dbQueue)
         let accounts = try await before.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM accounts") }
         XCTAssertGreaterThan(accounts ?? 0, 0)

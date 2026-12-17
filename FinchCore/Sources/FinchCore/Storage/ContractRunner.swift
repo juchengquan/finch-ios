@@ -44,6 +44,7 @@ public typealias ContractPairedStep = (_ db: Database, _ now: String, _ instance
 public enum ContractPairedSteps {
     public static let registry: [String: ContractPairedStep] = [
         Step20261216T000000Z.version: Step20261216T000000Z.run,
+        Step20261217T000000Z.version: Step20261217T000000Z.run,
     ]
 }
 

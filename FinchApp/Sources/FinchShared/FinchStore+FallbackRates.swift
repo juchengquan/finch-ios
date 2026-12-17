@@ -77,12 +77,12 @@ extension FinchStore {
             }
             try Apply.apply(dbQueue: q, action: ActionName.createAccount.rawValue, args: Args([
                 "id": .string("won-wallet"), "ledgerId": .string(activeLedgerId), "name": .string("Won wallet"),
-                "type": .string("cash"), "currency": .string("KRW")]))
+                "type": .string("cash"), "currency": .string("KRW")]), origin: .ambient)
             for (amount, ago) in [(-48_000.0, 3), (-15_500.0, 9)] {
                 try Apply.apply(dbQueue: q, action: ActionName.addTransaction.rawValue, args: Args([
                     "ledgerId": .string(activeLedgerId), "accountId": .string("won-wallet"),
                     "amount": .double(amount), "merchant": .string("Seoul market"),
-                    "date": .string(day(ago)), "skipRules": .bool(true)]))
+                    "date": .string(day(ago)), "skipRules": .bool(true)]), origin: .ambient)
             }
             try q.write { db in
                 try db.execute(sql: "UPDATE exchange_rates SET source = 'derived' WHERE source = 'pre-820'")

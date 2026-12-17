@@ -21,7 +21,7 @@ final class ApplyBatchTests: XCTestCase {
     @MainActor
     func test_applyBatch_applies_all_and_reprojects_once_at_end() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: fixture("sample")))
+        try await store.loadPack(from: try Data(contentsOf: fixture("sample")), confirmOverwrite: true)
 
         let applied = store.applyBatch([rateOp("EUR", 1.08), rateOp("GBP", 1.27), rateOp("JPY", 0.0067)])
         XCTAssertEqual(applied, 3)
@@ -34,7 +34,7 @@ final class ApplyBatchTests: XCTestCase {
     @MainActor
     func test_applyBatch_skips_bad_rows_and_keeps_the_rest() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: fixture("sample")))
+        try await store.loadPack(from: try Data(contentsOf: fixture("sample")), confirmOverwrite: true)
 
         // Middle op is invalid (missing required args) — engine rejects it.
         let bad: (action: ActionName, args: Args) = (.setExchangeRate, Args([:]))

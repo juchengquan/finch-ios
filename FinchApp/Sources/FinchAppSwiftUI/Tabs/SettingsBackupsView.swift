@@ -22,6 +22,7 @@ struct SettingsBackupsView: View {
     @State private var restoring: BackupEntry?     // in-flight (download + loadPack)
     @State private var errorMessage: String?
     @State private var auditMessage: String?
+    @State private var pendingOverwrite: FinchStore.StagedImport?   // the overwrite warning (§7.5)
     // The copies a restore kept of a file that couldn't be opened (#875). Read from
     // disk on appear and after anything that can add or remove one.
     @State private var keptCopies: [UnopenedCopies.Copy] = []
@@ -239,6 +240,7 @@ struct SettingsBackupsView: View {
             Text(RestoreWording.keptCopyDeleteMessage(keptOn: Self.full(c.keptAt)))
         }
         .errorAlert($exportError, title: "Export failed")
+        .overwriteAlert($pendingOverwrite, store: store) { await commit($0) }
         .sheet(item: $exportedCopy) { file in
             ShareLink(item: file.url, preview: SharePreview("finch pack"))
         }
@@ -376,8 +378,9 @@ struct SettingsBackupsView: View {
         .accessibilityLabel(e.onDevice && e.inICloud ? "On device and in backup folder" : e.onDevice ? "On device" : "In backup folder")
     }
 
-    /// Restore: confirm (done) → Face-ID → auto-backup current → fetch bytes →
-    /// loadPack. On a successful restore the pre-restore state is the new Latest.
+    /// Restore: confirm (done) → Face-ID → fetch bytes → stage → (the overwrite warning)
+    /// → auto-backup current → swap. On a successful restore the pre-restore state is the
+    /// new Latest.
     private func restore(_ e: BackupEntry) async {
         pendingRestore = nil
         guard await gate.confirmSensitive() else { return }
@@ -393,14 +396,28 @@ struct SettingsBackupsView: View {
         await load(data)
     }
 
-    /// The tail every restore shares, once the target's bytes are in hand.
+    /// The tail every restore shares, once the target's bytes are in hand: stage and judge
+    /// it; when it would lose changes the backup doesn't have, ask first (contract design
+    /// §7.5); then back up the current state and swap.
     private func load(_ data: Data, sparingKeptCopy: String? = nil) async {
-        await backups.flush()   // reversible: snapshot the current state (now safe — bytes are in hand)
         do {
-            try await store.loadPack(from: data, sparingKeptCopy: sparingKeptCopy)
-            Haptics.success()
+            let staged = try await store.stageImport(from: data, sparingKeptCopy: sparingKeptCopy)
+            if case .warn = staged.verdict { pendingOverwrite = staged; return }
+            await commit(staged)
         } catch PackError.auditFailed(let problems) {
             auditMessage = String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only).")
+        } catch {
+            errorMessage = RestoreWording.failure(error)
+            Haptics.warning()
+        }
+    }
+
+    /// Back up the current state, then swap the staged backup in.
+    private func commit(_ staged: FinchStore.StagedImport) async {
+        await backups.flush()   // reversible: snapshot the current state (now safe — bytes are in hand)
+        do {
+            try store.commitImport(staged)
+            Haptics.success()
         } catch {
             errorMessage = RestoreWording.failure(error)
             Haptics.warning()

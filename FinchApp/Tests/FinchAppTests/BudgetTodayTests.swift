@@ -27,7 +27,7 @@ final class BudgetTodayTests: XCTestCase {
 
     private func loadedStore() async throws -> FinchStore {
         let store = FinchStore()
-        try await store.loadPack(from: try samplePack())
+        try await store.loadPack(from: try samplePack(), confirmOverwrite: true)
         return store
     }
 

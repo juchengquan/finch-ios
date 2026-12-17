@@ -11,7 +11,7 @@ final class ExportButtonTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
 
         let exportedData = try await store.buildPack()
         let parsed = try Pack.parse(exportedData)
@@ -28,7 +28,7 @@ final class ExportButtonTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
 
         // Attach a receipt to the first transaction (mirrors the in-app flow).
         let entryId = try XCTUnwrap(store.txns.first?.id, "fixture has no transactions to attach to")

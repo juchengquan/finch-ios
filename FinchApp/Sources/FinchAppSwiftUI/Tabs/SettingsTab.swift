@@ -462,7 +462,7 @@ struct SettingsAboutView: View {
                 }
             }
         } message: {
-            Text("This replaces your live database with the audit-rejected pack and cannot be undone.")
+            Text(verbatim: RestoreWording.forceImportMessage(overwrite: store.forceImportOverwriteVerdict))
         }
     }
 

@@ -14,7 +14,8 @@ import FinchCore
 /// THE RESTORE PATH IS THE DANGEROUS PART and its ORDER is load-bearing, so it is
 /// reproduced step for step from the SwiftUI original:
 ///
-///   confirm → biometric gate → READ THE TARGET'S BYTES → flush() → loadPack
+///   confirm → biometric gate → READ THE TARGET'S BYTES → stageImport → (the overwrite
+///   warning, when it would lose changes) → flush() → commitImport
 ///
 /// The bytes must be read BEFORE the safety flush, because `flush()` refreshes the
 /// single on-device latest (pruning the previous copy) and re-prunes the folder to
@@ -523,11 +524,18 @@ final class BackupsVC: UIViewController {
         await load(data)
     }
 
-    /// The tail every restore shares, once the target's bytes are in hand.
+    /// The tail every restore shares, once the target's bytes are in hand: stage and
+    /// judge it, ask when it would lose changes the backup doesn't have (contract design
+    /// §7.5), and only then back up the current state and swap.
     @MainActor private func load(_ data: Data, sparingKeptCopy: String? = nil) async {
-        await backups.flush()   // reversible: the current state becomes the new Latest
         do {
-            try await store.loadPack(from: data, sparingKeptCopy: sparingKeptCopy)
+            let staged = try await store.stageImport(from: data, sparingKeptCopy: sparingKeptCopy)
+            if case .warn(let count) = staged.verdict, !(await confirmOverwrite(count: count)) {
+                store.discardImport(staged)
+                return
+            }
+            await backups.flush()   // reversible: the current state becomes the new Latest
+            try store.commitImport(staged)
             Haptics.success()
         } catch PackError.auditFailed(let problems) {
             presentError(String(localized: "\(problems.count) integrity problem(s). Use Settings › About › Force import to override (iOS only)."),
@@ -535,6 +543,18 @@ final class BackupsVC: UIViewController {
         } catch {
             presentError(RestoreWording.failure(error), title: String(localized: "Restore failed"))
             Haptics.warning()
+        }
+    }
+
+    /// The overwrite warning: true when the user chooses to replace the ledger anyway.
+    @MainActor private func confirmOverwrite(count: Int64?) async -> Bool {
+        await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            let alert = UIAlertController(title: RestoreWording.overwriteTitle,
+                                          message: RestoreWording.overwriteMessage(count: count),
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in done.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: RestoreWording.overwriteConfirm, style: .destructive) { _ in done.resume(returning: true) })
+            present(alert, animated: true)
         }
     }
 

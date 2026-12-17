@@ -39,6 +39,11 @@ final class ContractSQLTests: XCTestCase {
         XCTAssertThrowsError(try CanonicalJSON.encode(["x": 0.5]))
     }
 
+    func testCanonicalJSONHoldsTheLineageSentinel_andRefusesAnythingAboveIt() throws {
+        XCTAssertEqual(try CanonicalJSON.encode(["x": NSNumber(value: Int64(1) << 53)]), #"{"x":9007199254740992}"#)
+        XCTAssertThrowsError(try CanonicalJSON.encode(["x": NSNumber(value: (Int64(1) << 53) + 2)]))
+    }
+
     /// JSONEncoder is what §5.3 first named; it escapes '/' and would sort keys differently.
     func testFoundationsEncoderWouldNotDo() throws {
         let enc = JSONEncoder()

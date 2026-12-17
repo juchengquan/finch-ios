@@ -30,7 +30,7 @@ final class StoreChangeCoalescingTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let account = try XCTUnwrap(store.accounts.first)
         var raw = 0, coalesced = 0
         let a = store.objectWillChange.sink { raw += 1 }

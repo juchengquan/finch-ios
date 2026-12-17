@@ -161,6 +161,12 @@ final class BaselineUpgradeTests: XCTestCase {
         var got = try q.read { try ContractShape.counts($0) }
         want["entries_fts"] = 0; got["entries_fts"] = 0
         XCTAssertEqual(got, want, file: file, line: line)
+        // The open path starts the ledger on a timeline of its own (§7.1); the harness's
+        // dump has its fixed id there.
+        let id = try q.read { try String.fetchOne($0, sql: "SELECT instance_id FROM db_metadata") }
+        XCTAssertNotNil(id.flatMap(UUID.init(uuidString:)), "\(era): a new timeline", file: file, line: line)
+        XCTAssertNotEqual(id, ContractShape.harnessInstanceId, file: file, line: line)
+        try q.write { try $0.execute(sql: "UPDATE db_metadata SET instance_id = ?", arguments: [ContractShape.harnessInstanceId]) }
         let committed = try String(contentsOf: ContractFixtures.eras.appendingPathComponent("\(era).ios-post-frozen.after.dump"),
                                    encoding: .utf8)
         XCTAssertTrue(try dump(q) == committed, "\(era): the open path's result differs from its after.dump",

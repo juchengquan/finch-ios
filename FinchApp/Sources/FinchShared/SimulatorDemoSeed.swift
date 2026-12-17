@@ -17,7 +17,7 @@ enum SimulatorDemoSeed {
     /// that it compares against the same day the seed used, even across midnight.
     static func seed(_ q: DatabaseQueue, now: Date = Date()) throws {
         func apply(_ action: String, _ args: [String: JSONValue]) throws {
-            try Apply.apply(dbQueue: q, action: action, args: Args(args))
+            try Apply.apply(dbQueue: q, action: action, args: Args(args), origin: .ambient)
         }
         // Gregorian, whatever the device's region. `Calendar.current` and a bare
         // DateFormatter follow the region's calendar, so in Thailand (Buddhist) every
@@ -602,7 +602,7 @@ enum SimulatorDemoSeed {
         }
         for id in postingIds {
             try Apply.apply(dbQueue: q, action: "setCleared",
-                            args: Args(["id": .string(id), "cleared": .bool(true)]))
+                            args: Args(["id": .string(id), "cleared": .bool(true)]), origin: .ambient)
         }
         let cleared = try q.read { db in
             try Double.fetchOne(db, sql: """
@@ -613,6 +613,6 @@ enum SimulatorDemoSeed {
         try Apply.apply(dbQueue: q, action: "reconcileAccount", args: Args([
             "accountId": .string(accountId),
             "statementBalance": .double((cleared * 100).rounded() / 100),
-            "statementDate": .string(statementDate)]))
+            "statementDate": .string(statementDate)]), origin: .ambient)
     }
 }

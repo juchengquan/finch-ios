@@ -33,7 +33,7 @@ enum StressSeed {
                 "time": .string("12:00"),
             ]
             if let catId { args["categoryId"] = .string(catId) }
-            try Apply.apply(dbQueue: q, action: "addTransaction", args: Args(args))
+            try Apply.apply(dbQueue: q, action: "addTransaction", args: Args(args), origin: .ambient)
         }
     }
 }

@@ -96,11 +96,13 @@ enum RateAutoUpdater {
         // Read against `store.exchangeRates` here, after the await, so a rate
         // typed in while the request was in flight is still seen.
         let writable = keepingManual(rows, existing: store.exchangeRates)
+        // Ambient (design §7.2): any device fetches the same rates, so they aren't the
+        // user's changes for the overwrite warning.
         let written = store.applyBatch(writable.map { r in
             (ActionName.setExchangeRate, Args([
                 "date": .string(r.date), "currency": .string(r.currency),
                 "rate": .double(r.ratePerUSD), "source": .string(r.source)]))
-        })
+        }, origin: .ambient)
         UserDefaults.standard.set(Date(), forKey: stampKey)
         // Counted AFTER the filter, from what the batch actually applied: a row held
         // back for the user's own rate was not updated, and reporting the fetched

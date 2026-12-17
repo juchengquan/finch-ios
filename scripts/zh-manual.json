@@ -1133,5 +1133,10 @@
   "finch checked this ledger": "finch 已检查此账本",
   "Upgrade anyway": "仍然升级",
   "Ledger not opened": "账本未打开",
-  "Data an older finch left behind": "旧版本 finch 留下的数据"
+  "Data an older finch left behind": "旧版本 finch 留下的数据",
+  "Replace your ledger anyway?": "仍要替换你的账本吗？",
+  "Replace anyway": "仍然替换",
+  "This ledger may have changes this backup doesn't have, and you'd lose them.": "此账本可能有此备份中没有的更改，替换后这些更改将会丢失。",
+  "You'll lose 1 change made since this backup.": "你将丢失此备份之后所做的 1 项更改。",
+  "You'll lose %lld changes made since this backup.": "你将丢失此备份之后所做的 %lld 项更改。"
 }

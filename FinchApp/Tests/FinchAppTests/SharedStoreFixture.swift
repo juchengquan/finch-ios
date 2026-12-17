@@ -17,7 +17,7 @@ enum SharedStoreFixture {
         let packURL = try XCTUnwrap(Bundle(for: Token.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore.shared
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         return store
     }
 }

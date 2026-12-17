@@ -8,7 +8,8 @@ import GRDB
 /// A ledger is `lowered` when an older build has re-stamped its `schema_version` below its
 /// `contract_version` (a fresh visit), or when a recovery from one isn't finished
 /// (`db_metadata.lowered_pending = 1`). For the live ledger, `Migrations.runAll` runs:
-///   0. a fresh visit is acknowledged once: the mirror restored, `lowered_pending` set;
+///   0. a fresh visit is acknowledged once: the timeline ended (§7.1), the mirror restored,
+///      `lowered_pending` set;
 ///   1. re-converge to `shapeAt(contract_version)`: triggers and indexes the shape doesn't
 ///      have are dropped (known extras aside), ones whose SQL differs are made again, what's
 ///      missing is made, and no table is ever dropped (one with rows is a
@@ -204,8 +205,22 @@ public enum LoweredRecovery {
     /// The last write of a recovery: the audit on record, the mirror back at
     /// `contract_version`, and `lowered_pending` back to 0, in one transaction.
     public static func finish(_ queue: DatabaseQueue, now: String, problems: [Problem]) throws {
+        try finish(queue, now: now, problems: problems, renew: nil)
+    }
+
+    /// The staged copy's last write before the swap (§2.6.2 step 4, §2.6.3): `finish`, and
+    /// the copy's new timeline holding what the pack held (§7.1), in the same transaction.
+    /// Every import does it.
+    public static func finishImport(_ queue: DatabaseQueue, now: String, problems: [Problem],
+                                    instanceId: String, packVec: LedgerTimeline.Vec) throws {
+        try finish(queue, now: now, problems: problems, renew: (instanceId, packVec))
+    }
+
+    private static func finish(_ queue: DatabaseQueue, now: String, problems: [Problem],
+                               renew: (instanceId: String, packVec: LedgerTimeline.Vec)?) throws {
         try queue.write { db in
             try recordAudit(db, now: now, problems: problems)
+            if let renew { try LedgerTimeline.startImported(db, newInstanceId: renew.instanceId, packVec: renew.packVec) }
             try db.execute(sql: """
                 UPDATE db_metadata SET schema_version = MAX(COALESCE(schema_version, ''), contract_version), lowered_pending = 0
                  WHERE id = 1 AND contract_version IS NOT NULL
@@ -218,15 +233,17 @@ public enum LoweredRecovery {
     /// §2.6.2 for the live ledger, before first paint. `steps` is what this build runs.
     public static func recoverLive(_ queue: DatabaseQueue, steps: [ContractStep] = ContractSteps.all,
                                    paired: [String: ContractPairedStep] = ContractPairedSteps.registry,
-                                   now: String) throws -> Live {
+                                   now: String, instanceId: String = UUID().uuidString.lowercased()) throws -> Live {
         let buildVersion = steps.last?.version ?? Schema.version
         let st = try queue.read { try state($0) }
         guard st.lowered, let cv = st.contract else { return .none }
         // The skip case: this build can't build that shape. Write nothing.
         if cv > buildVersion { return .tooNew(contractVersion: cv) }
-        // 0. Acknowledge a fresh visit, once.
+        // 0. Acknowledge a fresh visit, once. The older build's edits weren't counted, so the
+        //    timeline ends (§7.1): only a pack made from this file after its return holds it.
         if st.freshVisit {
             try queue.write {
+                try LedgerTimeline.end($0, newInstanceId: instanceId)
                 try $0.execute(sql: "UPDATE db_metadata SET schema_version = contract_version, lowered_pending = 1 WHERE id = 1")
             }
         }
@@ -241,7 +258,7 @@ public enum LoweredRecovery {
         if steps.contains(where: { $0.version > cv }) && !newProblems.isEmpty {
             return .held(newProblems: newProblems, problemCount: problems.count)
         }
-        let applied = try ContractRunner.run(on: queue, steps: steps, now: now, instanceId: UUID().uuidString, paired: paired)
+        let applied = try ContractRunner.run(on: queue, steps: steps, now: now, instanceId: instanceId, paired: paired)
         try finish(queue, now: now, problems: problems)
         return .recovered(problemCount: problems.count, applied: applied)
     }

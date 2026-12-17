@@ -185,7 +185,11 @@ Behavioral mirror of the web DB layer, verified against fixtures the web exports
   older iOS build runs nothing). When an older finch has opened the ledger (`lowered`),
   `runAll` first recovers it (`LoweredRecovery.swift`, design §2.6.2): re-converge, re-derive,
   audit against `last_audit`, and a hold (`FinchStore.liveFileHold`, Upgrade anyway) only on
-  new problems with a step waiting; `stage` runs the import variant. `swift run contract-eras
+  new problems with a step waiting; `stage` runs the import variant. The overwrite
+  warning (design §7): `LedgerTimeline.swift` counts the user's changes (Apply's `origin`;
+  the rate updater, auto-post and seeds are `.ambient`) and judges an import; every import
+  screen goes `stageImport` → ask on a warning → `flush()` → `commitImport`, never
+  `loadPack` (which refuses a warning unless told to confirm). `swift run contract-eras
   --upgrade-copy <backup>` runs the open path on a copy and prints the counts, checks and
   timing. `Pack.swift` (`.finch` ZIP;
   snake_case manifest via explicit `CodingKeys`, **never** `.convertFromSnakeCase`),

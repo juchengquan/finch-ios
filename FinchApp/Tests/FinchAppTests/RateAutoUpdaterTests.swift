@@ -266,7 +266,7 @@ final class RateAutoUpdaterKeepsManualTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: url))
+        try await store.loadPack(from: try Data(contentsOf: url), confirmOverwrite: true)
         try store.apply(.setTrackedCurrencies, Args(["codes": .array([.string("EUR"), .string("JPY")])]))
         return store
     }

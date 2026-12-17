@@ -562,20 +562,23 @@ END
     }
 
     /// S2 (design §3.1): a brand-new ledger is stamped with this build's versions, all three.
-    /// Its `contract_version` keeps the frozen list off it for good.
+    /// Its `contract_version` keeps the frozen list off it for good. It starts its own timeline
+    /// (§7.1): a new `instance_id`, nothing counted, and no history to warn about.
     static func stampFresh(_ db: Database) throws {
         let now = nowISO()
         try db.execute(sql: """
             INSERT INTO db_metadata (id, app_name, schema_version, contract_version, min_reader_version,
-                                     app_version, created_at, updated_at)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+                                     app_version, created_at, updated_at,
+                                     instance_id, change_count, lineage, history_unknown)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', 0)
             ON CONFLICT(id) DO UPDATE SET
               schema_version     = MAX(COALESCE(schema_version, ''), excluded.schema_version),
               contract_version   = MAX(COALESCE(contract_version, ''), excluded.contract_version),
               min_reader_version = MAX(COALESCE(min_reader_version, ''), excluded.min_reader_version),
+              instance_id        = CASE WHEN instance_id = '' THEN excluded.instance_id ELSE instance_id END,
               app_version = excluded.app_version, updated_at = excluded.updated_at
             """, arguments: [Schema.appName, Schema.version, Schema.version, Schema.minReaderVersion,
-                             FinchCore.version, now, now])
+                             FinchCore.version, now, now, UUID().uuidString.lowercased()])
     }
 
     /// Every frozen GRDB identifier, in registration order.

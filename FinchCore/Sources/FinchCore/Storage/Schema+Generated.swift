@@ -11,9 +11,9 @@ extension Schema {
     public static let baselineVersion: String? = "2026-12-16T00:00:00Z"
     /// SCHEMA_VERSION: the newest step's version (FROZEN_VERSION before any step). What this
     /// build stamps, and the newest floor it reads.
-    public static let version = "2026-12-16T00:00:00Z"
+    public static let version = "2026-12-17T00:00:00Z"
     /// What a fresh file's floor is: the highest min_reader_version any step declares.
-    public static let minReaderVersion = "2026-12-16T00:00:00Z"
+    public static let minReaderVersion = "2026-12-17T00:00:00Z"
 
     /// contract/schema.sql, byte for byte: the DDL of a brand-new file.
     public static let ddl = #"""
@@ -389,7 +389,18 @@ CREATE TABLE IF NOT EXISTS db_metadata (
   -- in from one already on record (§2.6.2).
   last_audit         TEXT,
   -- 1 while finch is still recovering after an older build opened the file (§2.6.2).
-  lowered_pending    INTEGER NOT NULL DEFAULT 0
+  lowered_pending    INTEGER NOT NULL DEFAULT 0,
+  -- The overwrite warning (§7.1). instance_id names this file's timeline: new
+  -- on a fresh file, on every import or restore, and when a timeline is ended.
+  -- change_count counts the user's changes on this timeline, from 0, never
+  -- reset. lineage is canonical JSON {"<instance_id>": count} holding, for
+  -- other timelines, how many of their changes this file contains (2^53: that
+  -- timeline ended, and this file holds all of it). history_unknown is 1 only
+  -- on a file that existed before these columns: its own next import warns.
+  instance_id        TEXT NOT NULL DEFAULT '',
+  change_count       INTEGER NOT NULL DEFAULT 0,
+  lineage            TEXT NOT NULL DEFAULT '{}',
+  history_unknown    INTEGER NOT NULL DEFAULT 0
 );
 
 -- ===== Double-entry core (DOUBLE_ENTRY_PLAN; PR A #114, canonicalized in PR B) =====
@@ -705,7 +716,7 @@ BEGIN
 END;
 
 """#
-    public static let ddlSHA256 = "d7e2169e605ba60e27c3e665646a6efcad4d36f5167871ad3e954f7c99778694"
+    public static let ddlSHA256 = "42719d60ab423bbe83f60a87f092cd30238760f6e4edce0391e717b6a1e5717f"
 }
 
 /// contract/baseline.sql, byte for byte: frozen at the first contract step, and what the
@@ -1398,6 +1409,11 @@ extension ContractSteps {
                      summary: "The baseline upgrade (B): brings any ledger from before the contract to exactly the baseline shape, with the four db_metadata columns, and checks the shape and every count before it commits.",
                      changesCounts: ["entries_fts"],
                      body: .paired),
+        ContractStep(version: "2026-12-17T00:00:00Z", minReaderVersion: "2026-12-17T00:00:00Z",
+                     foreignKeysOff: false, legacyAlterTable: false,
+                     summary: "The timeline (step 6): db_metadata gains instance_id, the never-reset change_count, lineage and history_unknown, which the overwrite warning reads; a ledger from before it starts a new timeline that warns at its next import, once.",
+                     changesCounts: [],
+                     body: .paired),
     ]
 }
 
@@ -1407,6 +1423,7 @@ public enum ContractShapes {
     public static let sha256: [String: String] = [
         "2026-10-19T00:00:00Z": "b0af0eb25d97d62a3f22bfe820785b35e35b9ff093b52fb7ae2753f96641f770",
         "2026-12-16T00:00:00Z": "3ac6739eac32475412e7e1f461e689ce4051e817325cd030a535a3e5342fe644",
+        "2026-12-17T00:00:00Z": "60e5bb2ee54610578e9daed40813fd90479f97c26be4475278b9fe9678610d9f",
     ]
 }
 

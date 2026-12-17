@@ -41,10 +41,39 @@ enum RestoreWording {
         if let refused = error as? ImportRefused {
             return importRefusal(refused.refusal)
         }
+        if let warning = error as? FinchStore.OverwriteWarning {
+            return overwriteMessage(count: warning.count)
+        }
         if error is FinchStore.NothingToForce {
             return String(localized: "This import is no longer available. Import the file again to try it.")
         }
         return i18nMessage(error)
+    }
+
+    // MARK: The overwrite warning (contract design §7.4)
+    //
+    // An import or restore that would lose changes the backup doesn't have asks first.
+    // "N changes" has a separate sentence for one, since the catalog has no plural forms.
+
+    /// The title of the question, and its button.
+    static var overwriteTitle: String { String(localized: "Replace your ledger anyway?") }
+    static var overwriteConfirm: String { String(localized: "Replace anyway") }
+
+    /// What the import would lose: a count when it can be known, else that some may be lost.
+    static func overwriteMessage(count: Int64?) -> String {
+        switch count {
+        case nil: return String(localized: "This ledger may have changes this backup doesn't have, and you'd lose them.")
+        case 1?: return String(localized: "You'll lose 1 change made since this backup.")
+        case let n?: return String(localized: "You'll lose \(Int(n)) changes made since this backup.")
+        }
+    }
+
+    /// Force import's confirmation: the audit's warning, and the overwrite warning when the
+    /// held pack would lose changes too, so one confirmation covers both (§7.5).
+    static func forceImportMessage(overwrite: LedgerTimeline.Verdict?) -> String {
+        let base = String(localized: "This replaces your live database with the audit-rejected pack and cannot be undone.")
+        guard case .warn(let count)? = overwrite else { return base }
+        return base + " " + overwriteMessage(count: count)
     }
 
     // MARK: The version checks (#892)

@@ -46,7 +46,7 @@ final class ScheduledPostRoutingTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let accountId = try XCTUnwrap(store.accounts.first?.id)
 
         let templateId = "sch-\(UUID().uuidString.prefix(8))"
@@ -80,7 +80,7 @@ final class ScheduledPostRoutingTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let accountId = try XCTUnwrap(store.accounts.first?.id)
 
         let templateId = "sch-\(UUID().uuidString.prefix(8))"
@@ -180,7 +180,7 @@ final class ScheduledPostRoutingTests: XCTestCase {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: packURL))
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
         let accountId = try XCTUnwrap(store.accounts.first?.id)
         let today = store.wallToday
         let id = "sch-\(UUID().uuidString.prefix(8))"

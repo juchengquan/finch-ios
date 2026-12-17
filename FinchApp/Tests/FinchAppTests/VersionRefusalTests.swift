@@ -329,7 +329,7 @@ final class VersionRefusalTests: XCTestCase {
         XCTAssertNil(store.dbQueue)
         XCTAssertEqual(AppGroup.readWidgetStaleMark(at: mark), WidgetStaleMark(note: "Out of date · open finch"))
 
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
         XCTAssertNotNil(store.dbQueue, "the restored ledger is open")
         XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark), "its figures are current again")
     }
@@ -397,7 +397,7 @@ final class VersionRefusalTests: XCTestCase {
         store.bootstrap()
         XCTAssertNotNil(store.dbQueue)
         do {
-            try await store.loadPack(from: try refusedPack(.needsNewerApp))
+            try await store.loadPack(from: try refusedPack(.needsNewerApp), confirmOverwrite: true)
             XCTFail("expected the import to be refused")
         } catch is ImportRefused {}
         XCTAssertNil(AppGroup.readWidgetStaleMark(at: mark))
@@ -418,7 +418,7 @@ final class VersionRefusalTests: XCTestCase {
         let before = liveFiles()
         let staged = stagingDirs()
         do {
-            try await store.loadPack(from: pack)
+            try await store.loadPack(from: pack, confirmOverwrite: true)
             XCTFail("expected the import to be refused", file: file, line: line)
         } catch let e as ImportRefused {
             XCTAssertEqual(e.refusal, refusal, file: file, line: line)
@@ -502,7 +502,7 @@ final class VersionRefusalTests: XCTestCase {
                                         meta: .init(appVersion: "9", schemaVersion: Schema.version,
                                                     exportedAt: "2099-01-01T00:00:00Z", exportedFrom: nil, rowCounts: [:]))).bytes
         do {
-            try await store.loadPack(from: pack)
+            try await store.loadPack(from: pack, confirmOverwrite: true)
             XCTFail("expected the import to fail")
         } catch {
             guard case PackError.migrationFailed = error else { return XCTFail("\(error)") }
@@ -526,12 +526,12 @@ final class VersionRefusalTests: XCTestCase {
         try RefusedLedgerSeed.plant(.needsNewerApp, at: live)
         let store = FinchStore()
         store.bootstrap()
-        try await store.loadPack(from: try sampleBackup())   // keeps a copy of the refused file
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)   // keeps a copy of the refused file
         let copy = try XCTUnwrap(store.keptCopies().first)
         let before = liveFiles()
 
         do {
-            try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name)
+            try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name, confirmOverwrite: true)
             XCTFail("expected the restore to be refused")
         } catch let e as ImportRefused {
             XCTAssertEqual(e.refusal, .needsNewerApp(floor: RefusedLedgerSeed.tooNewVersion))
@@ -576,7 +576,7 @@ final class VersionRefusalTests: XCTestCase {
         let refusedBytes = try Data(contentsOf: live)
         let store = FinchStore()
         store.bootstrap()
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let kept = try XCTUnwrap(UnopenedCopies.names(in: dir).first)
         XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent(kept + ".reason"), encoding: .utf8),
@@ -594,7 +594,7 @@ final class VersionRefusalTests: XCTestCase {
         let again = FinchStore()
         again.bootstrap()
         XCTAssertEqual(again.liveFileRefusal, .unreadableVersion)
-        try await again.loadPack(from: try sampleBackup())
+        try await again.loadPack(from: try sampleBackup(), confirmOverwrite: true)
 
         let names = UnopenedCopies.names(in: dir)
         XCTAssertTrue(names.contains(kept), "the exempt copy is never pruned: \(names)")
@@ -650,7 +650,7 @@ final class VersionRefusalTests: XCTestCase {
         try RefusedLedgerSeed.plant(.needsNewerApp, at: live)
         let store = FinchStore()
         store.bootstrap()
-        try await store.loadPack(from: try sampleBackup())
+        try await store.loadPack(from: try sampleBackup(), confirmOverwrite: true)
         let tooNew = try XCTUnwrap(store.keptCopies().first)
         let tooNewPack = try await store.keptCopyPack(tooNew)
         XCTAssertEqual(try Pack.parse(tooNewPack).manifest.packFormatVersion, "2")

@@ -52,9 +52,9 @@ final class ForceImportHeldPackTests: XCTestCase {
     /// and held. Returns the held pack's staging folder.
     private func storeHoldingARejectedPack() async throws -> (FinchStore, held: URL) {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         do {
-            try await store.loadPack(from: try fixture("dirty"))
+            try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
         let held = try XCTUnwrap(store.pendingRejected, "the rejected pack is held").stagedDB
@@ -95,7 +95,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         let (store, held) = try await storeHoldingARejectedPack()
 
         do {
-            try await store.loadPack(from: try tooNewPack())
+            try await store.loadPack(from: try tooNewPack(), confirmOverwrite: true)
             XCTFail("expected the import to be refused")
         } catch let e as ImportRefused {
             XCTAssertEqual(e.refusal, .needsNewerApp(floor: RefusedLedgerSeed.tooNewVersion))
@@ -112,7 +112,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         let (store, held) = try await storeHoldingARejectedPack()
 
         do {
-            try await store.loadPack(from: try unmigratablePack())
+            try await store.loadPack(from: try unmigratablePack(), confirmOverwrite: true)
             XCTFail("expected the import to fail")
         } catch {
             guard case PackError.migrationFailed = error else { return XCTFail("\(error)") }
@@ -129,7 +129,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         let (store, held) = try await storeHoldingARejectedPack()
 
         do {
-            try await store.loadPack(from: Data("not a pack".utf8))
+            try await store.loadPack(from: Data("not a pack".utf8), confirmOverwrite: true)
             XCTFail("expected the import to fail")
         } catch {}
 
@@ -144,7 +144,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         let before = staged()
         let (store, held) = try await storeHoldingARejectedPack()
 
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
 
         XCTAssertNil(store.pendingRejected)
         XCTAssertFalse(FileManager.default.fileExists(atPath: held.path))
@@ -157,7 +157,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         let (store, first) = try await storeHoldingARejectedPack()
 
         do {
-            try await store.loadPack(from: try fixture("dirty"))
+            try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
 
@@ -179,7 +179,7 @@ final class ForceImportHeldPackTests: XCTestCase {
         }
         defer { c.cancel() }
 
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
 
         XCTAssertEqual(heldWhenStarted, [false])
     }
@@ -303,9 +303,9 @@ final class ForceImportHeldPackTests: XCTestCase {
     /// A's pack go, folder and all.
     func test_anImportThatSwapsInLetsGoOfARejectionThatLandedWhileItStaged() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let before = staged()
-        let b = Task { try await store.loadPack(from: try fixture("sample")) }
+        let b = Task { try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true) }
         try await untilImporting(store)
         // The main actor is this test's until the next await, so B can't finish first.
         let a = try holdARejectedPack(store)
@@ -321,9 +321,9 @@ final class ForceImportHeldPackTests: XCTestCase {
     /// the one held, and A's folder goes.
     func test_aRejectedImportReplacesARejectionThatLandedWhileItStaged() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let before = staged()
-        let b = Task { try await store.loadPack(from: try fixture("dirty")) }
+        let b = Task { try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true) }
         try await untilImporting(store)
         let a = try holdARejectedPack(store)
 
@@ -341,7 +341,7 @@ final class ForceImportHeldPackTests: XCTestCase {
     /// is left. The run proves they overlapped: both had started before either was held.
     func test_twoOverlappingRejectedImportsLeaveOnlyTheHeldPacksFolder() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let before = staged()
         var events: [String] = []
         let starts = store.$isImporting.sink { if $0 { events.append("start") } }
@@ -349,8 +349,8 @@ final class ForceImportHeldPackTests: XCTestCase {
         defer { starts.cancel(); holds.cancel() }
 
         let dirty = try fixture("dirty")
-        async let a: Void = store.loadPack(from: dirty)
-        async let b: Void = store.loadPack(from: dirty)
+        async let a: Void = store.loadPack(from: dirty, confirmOverwrite: true)
+        async let b: Void = store.loadPack(from: dirty, confirmOverwrite: true)
         _ = try? await a
         _ = try? await b
 
@@ -411,13 +411,13 @@ final class ForceImportHeldPackTests: XCTestCase {
 
     func test_theAboutScreenOffersForceImportOnlyWhileAPackIsHeld() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let vc = AboutSettingsVC(store: store)
         vc.loadViewIfNeeded()
         XCTAssertFalse(sections(vc).contains(.forceImport), "nothing is held")
 
         do {
-            try await store.loadPack(from: try fixture("dirty"))
+            try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
         try await Task.sleep(for: .milliseconds(200))   // lets the coalesced rebuild run
@@ -426,7 +426,7 @@ final class ForceImportHeldPackTests: XCTestCase {
                        [AboutSettingsVC.forceImportID])
 
         do {
-            try await store.loadPack(from: try tooNewPack())
+            try await store.loadPack(from: try tooNewPack(), confirmOverwrite: true)
             XCTFail("expected the import to be refused")
         } catch is ImportRefused {}
         try await Task.sleep(for: .milliseconds(200))
@@ -437,7 +437,7 @@ final class ForceImportHeldPackTests: XCTestCase {
     /// to change on the way.
     func test_theScreenFollowsTheHeldPackItself() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let vc = AboutSettingsVC(store: store)
         vc.loadViewIfNeeded()
         defer { store.pendingRejected = nil }

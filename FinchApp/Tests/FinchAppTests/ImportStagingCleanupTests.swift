@@ -36,7 +36,7 @@ final class ImportStagingCleanupTests: XCTestCase {
     func test_anImportLeavesNothingStaged() async throws {
         let before = staged()
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         XCTAssertFalse(store.accounts.isEmpty, "the pack was imported")
         XCTAssertEqual(staged(), before)
     }
@@ -44,10 +44,10 @@ final class ImportStagingCleanupTests: XCTestCase {
     /// A restore loads a backup's bytes the same way.
     func test_aRestoreLeavesNothingStaged() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let backup = try await store.buildPack()
         let before = staged()
-        try await store.loadPack(from: backup)
+        try await store.loadPack(from: backup, confirmOverwrite: true)
         XCTAssertFalse(store.accounts.isEmpty, "the backup was restored")
         XCTAssertEqual(staged(), before)
     }
@@ -56,7 +56,7 @@ final class ImportStagingCleanupTests: XCTestCase {
         let before = staged()
         let store = FinchStore()
         do {
-            try await store.loadPack(from: try fixture("dirty"))
+            try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
         XCTAssertEqual(staged().subtracting(before).count, 1, "the rejected pack is held for Force import")
@@ -70,7 +70,7 @@ final class ImportStagingCleanupTests: XCTestCase {
     /// Nothing holds a pack whose swap failed: the next try unpacks it again.
     func test_aFailedSwapLeavesNothingStaged() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let before = staged()
         let pack = try FinchStore.stage(try fixture("sample"))
         try FileManager.default.removeItem(at: pack.dbPath)
@@ -87,7 +87,7 @@ final class ImportStagingCleanupTests: XCTestCase {
     /// else leaves its folder alone.
     func test_aSwapFromOutsideStagingRemovesNothing() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("not-staging-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -106,7 +106,7 @@ final class ImportStagingCleanupTests: XCTestCase {
     /// itself, which holds the tests' live database (`finch-tests/`).
     func test_aSwapFromTheTemporaryFolderItselfRemovesNothing() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try fixture("sample"))
+        try await store.loadPack(from: try fixture("sample"), confirmOverwrite: true)
         let tmp = FileManager.default.temporaryDirectory
         XCTAssertTrue(FinchStore.dataDirectory.standardizedFileURL.path
             .hasPrefix(tmp.standardizedFileURL.path), "the live test database is in the temporary folder")
@@ -125,7 +125,7 @@ final class ImportStagingCleanupTests: XCTestCase {
     func test_launchRemovesStagingFromEarlierRuns_andAHeldRejectedPackStillForces() async throws {
         let store = FinchStore()
         do {
-            try await store.loadPack(from: try fixture("dirty"))
+            try await store.loadPack(from: try fixture("dirty"), confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
         let held = try XCTUnwrap(store.pendingRejected).stagedDB.deletingLastPathComponent()

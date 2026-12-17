@@ -271,7 +271,7 @@ final class KeptCopiesTests: XCTestCase {
         let copy = try XCTUnwrap(store.keptCopies().first)
 
         do {
-            try await store.loadPack(from: try await store.keptCopyPack(copy))
+            try await store.loadPack(from: try await store.keptCopyPack(copy), confirmOverwrite: true)
             XCTFail("expected the staged upgrade to fail")
         } catch {
             guard case PackError.migrationFailed = error else { return XCTFail("\(error)") }
@@ -289,7 +289,7 @@ final class KeptCopiesTests: XCTestCase {
         let name = try plantCopy("20200101T000000000Z", try openableBytes())
         let copy = try XCTUnwrap(store.keptCopies().first)
 
-        try await store.loadPack(from: try await store.keptCopyPack(copy))
+        try await store.loadPack(from: try await store.keptCopyPack(copy), confirmOverwrite: true)
 
         XCTAssertNotNil(store.dbQueue)
         XCTAssertFalse(store.ledgers.isEmpty)
@@ -297,7 +297,7 @@ final class KeptCopiesTests: XCTestCase {
         XCTAssertEqual(kept.count, 2, "the restored copy, and one of the file it replaced: \(kept)")
         XCTAssertTrue(kept.contains(name))
 
-        try await store.loadPack(from: try await store.keptCopyPack(copy))
+        try await store.loadPack(from: try await store.keptCopyPack(copy), confirmOverwrite: true)
         XCTAssertEqual(store.keptCopies().map(\.name), kept)
     }
 
@@ -356,7 +356,7 @@ final class KeptCopiesTests: XCTestCase {
         let copies = try threeCopies(oldest: try openableBytes())
         let copy = try XCTUnwrap(store.keptCopies().first { $0.name == copies.oldest })
 
-        try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name)
+        try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name, confirmOverwrite: true)
 
         XCTAssertNotNil(store.dbQueue, "restored")
         let kept = store.keptCopies().map(\.name)
@@ -386,7 +386,7 @@ final class KeptCopiesTests: XCTestCase {
         let copies = try threeCopies(oldest: try fixtureBytes("dirty"))
         let copy = try XCTUnwrap(store.keptCopies().first { $0.name == copies.oldest })
         do {
-            try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name)
+            try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: copy.name, confirmOverwrite: true)
             XCTFail("expected the audit gate to stop the import")
         } catch PackError.auditFailed {}
 
@@ -446,7 +446,7 @@ final class KeptCopiesTests: XCTestCase {
         let store = try storeAfterAFailedUpgrade()
         try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
 
-        try await store.loadPack(from: try backupWithAReceipt())
+        try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
 
         let copy = try XCTUnwrap(store.keptCopies().first).name
         XCTAssertEqual(store.keptCopies().count, 1, "the receipts folder isn't listed as a copy")
@@ -461,7 +461,7 @@ final class KeptCopiesTests: XCTestCase {
     func test_aCopyOfAFileWithNoReceiptsHasNoReceiptsFolder() async throws {
         let store = try storeAfterAFailedUpgrade()
 
-        try await store.loadPack(from: try backupWithAReceipt())
+        try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
 
         let copy = try XCTUnwrap(store.keptCopies().first).name
         XCTAssertFalse(exists(copy + ".attachments"))
@@ -494,7 +494,7 @@ final class KeptCopiesTests: XCTestCase {
         }
 
         do {
-            try await store.loadPack(from: try backupWithAReceipt())
+            try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
             XCTFail("expected the swap to fail")
         } catch {
             guard case PackError.swapFailed(let why) = error, why.hasPrefix("backup live DB") else {
@@ -520,7 +520,7 @@ final class KeptCopiesTests: XCTestCase {
         }
 
         do {
-            try await store.loadPack(from: try backupWithAReceipt())
+            try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
             XCTFail("expected the swap to stop")
         } catch {
             XCTAssertTrue(error is UnopenedCopies.CopyFailed, "\(error)")
@@ -549,7 +549,7 @@ final class KeptCopiesTests: XCTestCase {
         XCTAssertFalse(store.liveFileUnopened)
         try plantReceipt("e-live/att-live.jpg", liveReceipt, under: liveReceipts)
 
-        try await store.loadPack(from: try backupWithAReceipt())
+        try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
 
         XCTAssertEqual(try files(under: liveReceipts), ["e-backup/att-backup.jpg": packReceipt])
         XCTAssertFalse(exists("attachments.bak"), "the replaced receipts are dropped")
@@ -566,7 +566,7 @@ final class KeptCopiesTests: XCTestCase {
             try plantReceipt("e/\(name.suffix(4)).jpg", Data(name.utf8), under: receipts(of: name))
         }
 
-        try await store.loadPack(from: try backupWithAReceipt())
+        try await store.loadPack(from: try backupWithAReceipt(), confirmOverwrite: true)
 
         XCTAssertFalse(exists(copies.oldest))
         XCTAssertFalse(exists(copies.oldest + ".attachments"), "the oldest copy's receipts go with it")
@@ -702,7 +702,7 @@ final class KeptCopiesTests: XCTestCase {
         let (name, kept) = try plantCopyWithReceipts(try openableBytes())
         let copy = try XCTUnwrap(store.keptCopies().first { $0.name == name })
 
-        try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: name)
+        try await store.loadPack(from: try await store.keptCopyPack(copy), sparingKeptCopy: name, confirmOverwrite: true)
 
         XCTAssertNotNil(store.dbQueue, "restored")
         XCTAssertEqual(try files(under: liveReceipts), kept)

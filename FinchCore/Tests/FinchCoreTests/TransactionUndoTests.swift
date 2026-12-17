@@ -78,6 +78,9 @@ final class TransactionUndoTests: XCTestCase {
                 }
             }
             for t in tables { out[t] = try rows("SELECT rowid AS _rowid, * FROM \"\(t)\" ORDER BY rowid") }
+            // The delete and the restore are two of the user's changes, counted for the
+            // overwrite warning (contract design §7.2): the count moves, by design.
+            out["db_metadata"] = out["db_metadata"]?.map { $0.filter { $0.key != "change_count" } }
             out["entries_fts"] = try rows("SELECT id, description, notes FROM entries_fts ORDER BY id")
             return out
         }

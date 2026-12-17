@@ -21,7 +21,7 @@ final class FinchStoreTests: XCTestCase {
     @MainActor
     func test_loadPackProjectsAndPersists() async throws {
         let store = FinchStore()
-        try await store.loadPack(from: try Data(contentsOf: fixture("sample")))
+        try await store.loadPack(from: try Data(contentsOf: fixture("sample")), confirmOverwrite: true)
 
         // Projected state is populated...
         XCTAssertFalse(store.txns.isEmpty)
@@ -34,7 +34,7 @@ final class FinchStoreTests: XCTestCase {
     func test_loadPackThrowsAuditFailedOnDirtyPack() async throws {
         let store = FinchStore()
         do {
-            try await store.loadPack(from: try Data(contentsOf: fixture("dirty")))
+            try await store.loadPack(from: try Data(contentsOf: fixture("dirty")), confirmOverwrite: true)
             XCTFail("expected auditFailed")
         } catch PackError.auditFailed(let problems) {
             XCTAssertFalse(problems.isEmpty)

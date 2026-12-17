@@ -74,6 +74,19 @@ enum ToggleAccessory {
         }, for: .valueChanged)
     }
 
+    /// Start configuring a reused cell: clear the accessories it carries over from its
+    /// last row, unless this row has a switch and the cell already carries one.
+    ///
+    /// Call first in a registration that serves switch rows and other rows alike. A
+    /// list cell can be handed to any row of its registration, so a row without a
+    /// switch that left a carried-over switch alone showed it, and that switch still
+    /// changed the setting of the row it came from (#924). Keeping the switch only
+    /// for a switch row keeps the reuse above; every other row starts with no
+    /// accessories.
+    static func resetAccessories(of cell: UICollectionViewListCell, keepingSwitch rowHasSwitch: Bool) {
+        if !rowHasSwitch || !isInstalled(on: cell) { cell.accessories = [] }
+    }
+
     /// True when this cell already carries a switch, so the caller knows not to wipe
     /// `cell.accessories` — clearing them removes the switch from the hierarchy and
     /// reintroduces both faults above.

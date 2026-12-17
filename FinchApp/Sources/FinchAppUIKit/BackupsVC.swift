@@ -51,21 +51,25 @@ final class BackupsVC: UIViewController {
     static let exportRefusedID = "__export_refused__"
     static let upgradeAnywayID = "__upgrade_anyway__"
 
-    private static let latestID = "__latest__"
-    private static let backUpNowID = "__back_up_now__"
-    private static let backupErrorID = "__backup_error__"
-    private static let folderToggleID = "__folder_toggle__"
-    private static let mirrorFailingID = "__mirror_failing__"
-    private static let folderNameID = "__folder_name__"
-    private static let retentionID = "__retention__"
-    private static let retentionWheelID = "__retention_wheel__"
-    private static let frequencyID = "__frequency__"
-    private static let emptyHistoryID = "__empty_history__"
+    static let latestID = "__latest__"
+    static let backUpNowID = "__back_up_now__"
+    static let backupErrorID = "__backup_error__"
+    static let folderToggleID = "__folder_toggle__"
+    static let mirrorFailingID = "__mirror_failing__"
+    static let folderNameID = "__folder_name__"
+    static let retentionID = "__retention__"
+    static let retentionWheelID = "__retention_wheel__"
+    static let frequencyID = "__frequency__"
+    static let emptyHistoryID = "__empty_history__"
     private static let entryPrefix = "__entry__"
     static let keptCopyPrefix = "__kept__"
 
     private var collectionView: UICollectionView!
     private(set) var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
+    typealias CellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, String>
+    /// The cell registration's handler, kept so a test can hand it a cell that last
+    /// showed another row, the way the list reuses cells (`SettingsSwitchReuseTests`).
+    private(set) var configureCell: CellRegistration.Handler?
     private var sectionIDs: [SectionID] = []
     private var entryByID: [String: BackupEntry] = [:]
     private var keptCopyByID: [String: UnopenedCopies.Copy] = [:]
@@ -159,12 +163,13 @@ final class BackupsVC: UIViewController {
     }
 
     private func configureDataSource() {
-        let cell = UICollectionView.CellRegistration<UICollectionViewListCell, String> { [weak self] cell, _, id in
+        let configure: CellRegistration.Handler = { [weak self] cell, _, id in
             guard let self else { return }
-            // Clear accessories EXCEPT an already-installed switch: removing it from
-            // the hierarchy is what destroyed the glass and swallowed taps. See
-            // ToggleAccessory.
-            if !ToggleAccessory.isInstalled(on: cell) { cell.accessories = [] }
+            // Clear what the cell carries over from its last row, keeping the switch
+            // only for the folder row: removing it from the hierarchy is what destroyed the
+            // glass and swallowed taps, and leaving it on any other row shows a switch
+            // that row doesn't have (#924). See ToggleAccessory.
+            ToggleAccessory.resetAccessories(of: cell, keepingSwitch: id == Self.folderToggleID)
             var cfg = cell.defaultContentConfiguration()
 
             switch id {
@@ -302,6 +307,8 @@ final class BackupsVC: UIViewController {
                 }
             }
         }
+        configureCell = configure
+        let cell = CellRegistration(handler: configure)
 
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
             elementKind: UICollectionView.elementKindSectionHeader

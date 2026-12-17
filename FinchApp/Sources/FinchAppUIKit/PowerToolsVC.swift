@@ -39,17 +39,21 @@ final class PowerToolsVC: UIViewController {
 
     private enum SectionID: Hashable { case rules, sync }
 
-    private static let rulesID = "__rules__"
-    private static let toggleID = "__sync_toggle__"
-    private static let progressID = "__sync_progress__"
-    private static let statusID = "__status__"
-    private static let pendingID = "__pending__"
-    private static let lastSyncID = "__last_sync__"
-    private static let errorID = "__error__"
-    private static let resyncID = "__resync__"
+    static let rulesID = "__rules__"
+    static let toggleID = "__sync_toggle__"
+    static let progressID = "__sync_progress__"
+    static let statusID = "__status__"
+    static let pendingID = "__pending__"
+    static let lastSyncID = "__last_sync__"
+    static let errorID = "__error__"
+    static let resyncID = "__resync__"
 
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
+    typealias CellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, String>
+    /// The cell registration's handler, kept so a test can hand it a cell that last
+    /// showed another row, the way the list reuses cells (`SettingsSwitchReuseTests`).
+    private(set) var configureCell: CellRegistration.Handler?
     private var sectionIDs: [SectionID] = []
 
     override func viewDidLoad() {
@@ -93,12 +97,13 @@ final class PowerToolsVC: UIViewController {
     }
 
     private func configureDataSource() {
-        let cell = UICollectionView.CellRegistration<UICollectionViewListCell, String> { [weak self] cell, _, id in
+        let configure: CellRegistration.Handler = { [weak self] cell, _, id in
             guard let self else { return }
-            // Clear accessories EXCEPT an already-installed switch: removing it from
-            // the hierarchy is what destroyed the glass and swallowed taps. See
-            // ToggleAccessory.
-            if !ToggleAccessory.isInstalled(on: cell) { cell.accessories = [] }
+            // Clear what the cell carries over from its last row, keeping the switch
+            // only for the sync row: removing it from the hierarchy is what destroyed the
+            // glass and swallowed taps, and leaving it on any other row shows a switch
+            // that row doesn't have (#924). See ToggleAccessory.
+            ToggleAccessory.resetAccessories(of: cell, keepingSwitch: id == Self.toggleID)
             var cfg = cell.defaultContentConfiguration()
 
             switch id {
@@ -162,6 +167,8 @@ final class PowerToolsVC: UIViewController {
                 break
             }
         }
+        configureCell = configure
+        let cell = CellRegistration(handler: configure)
 
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
             elementKind: UICollectionView.elementKindSectionHeader

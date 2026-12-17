@@ -41,20 +41,27 @@ final class AppearanceSettingsVC: UIViewController {
         case theme, textSize, language, activityFeed, accounts, haptics, addSheet, quickAdd
     }
 
-    private static let appearancePickerID = "__appearance__"
-    private static let sliderID = "__size_slider__"
-    private static let sampleID = "__size_sample__"
-    private static let languageID = "__language__"
-    private static let groupByMonthID = "__group_by_month__"
-    private static let relativeDatesID = "__relative_dates__"
-    private static let reconcileID = "__reconcile__"
-    private static let hapticsID = "__haptics__"
-    private static let adjustID = "__adjust__"
-    private static let fabID = "__fab__"
-    private static let fabPositionID = "__fab_position__"
+    static let appearancePickerID = "__appearance__"
+    static let sliderID = "__size_slider__"
+    static let sampleID = "__size_sample__"
+    static let languageID = "__language__"
+    static let groupByMonthID = "__group_by_month__"
+    static let relativeDatesID = "__relative_dates__"
+    static let reconcileID = "__reconcile__"
+    static let hapticsID = "__haptics__"
+    static let adjustID = "__adjust__"
+    static let fabID = "__fab__"
+    static let fabPositionID = "__fab_position__"
+    /// The rows with a switch: the only ones that keep a reused cell's switch. Add every
+    /// row that calls `configureToggleRow` here, or it gets a new switch on every refresh.
+    static let switchRowIDs: Set<String> = [groupByMonthID, relativeDatesID, hapticsID, adjustID, fabID]
 
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<SectionID, String>!
+    typealias CellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, String>
+    /// The cell registration's handler, kept so a test can hand it a cell that last
+    /// showed another row, the way the list reuses cells (`SettingsSwitchReuseTests`).
+    private(set) var configureCell: CellRegistration.Handler?
     private var sectionIDs: [SectionID] = []
 
     // MARK: Preference accessors — absent key means the SwiftUI default.
@@ -114,12 +121,13 @@ final class AppearanceSettingsVC: UIViewController {
     }
 
     private func configureDataSource() {
-        let cell = UICollectionView.CellRegistration<UICollectionViewListCell, String> { [weak self] cell, _, id in
+        let configure: CellRegistration.Handler = { [weak self] cell, _, id in
             guard let self else { return }
-            // Clear accessories EXCEPT an already-installed switch: removing it from
-            // the hierarchy is what destroyed the glass and swallowed taps. See
-            // ToggleAccessory.
-            if !ToggleAccessory.isInstalled(on: cell) { cell.accessories = [] }
+            // Clear what the cell carries over from its last row, keeping the switch
+            // only for a switch row: removing it from the hierarchy is what destroyed the
+            // glass and swallowed taps, and leaving it on any other row shows a switch
+            // that row doesn't have (#924). See ToggleAccessory.
+            ToggleAccessory.resetAccessories(of: cell, keepingSwitch: Self.switchRowIDs.contains(id))
 
             switch id {
             case Self.appearancePickerID:
@@ -215,6 +223,8 @@ final class AppearanceSettingsVC: UIViewController {
                 break
             }
         }
+        configureCell = configure
+        let cell = CellRegistration(handler: configure)
 
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
             elementKind: UICollectionView.elementKindSectionHeader

@@ -757,7 +757,7 @@ struct AddTransactionSheet: View {
         gridAlloc = PurchaseFlow.reseedGrid(gridAlloc,
                                             accounts: accountAlloc.selection,
                                             categories: splitAlloc.selection,
-                                            total: total)
+                                            total: total, currency: amountCurrency)
         showingGrid = true
     }
 

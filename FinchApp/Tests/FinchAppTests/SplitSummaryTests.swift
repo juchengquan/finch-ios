@@ -45,7 +45,7 @@ final class SplitSummaryTests: XCTestCase {
     /// a reopened split arrives that way.
     func test_namesFor_stillReadsASelectionThatCarriesAmounts() {
         let alloc = SplitAllocation.merging([(id: Optional("a1"), amount: 60),
-                                             (id: Optional("a2"), amount: 40)], total: 100)
+                                             (id: Optional("a2"), amount: 40)], total: 100, currency: "USD")
         let options = [PickerOption(id: "a1", name: "Checking"), PickerOption(id: "a2", name: "Savings")]
         XCTAssertEqual(SearchablePickerRow<Text>.namesFor(payload: alloc.selection, options: options),
                        ["Checking", "Savings"])

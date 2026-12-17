@@ -16,7 +16,7 @@ final class GridSeedTests: XCTestCase {
     /// opens balanced and ✓ is live at once. Starting empty would throw the
     /// margins away and demand four more entries for a 2×2 — twelve for a 3×4.
     func test_pageTwoOpensFilledFromBothMargins() {
-        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100)
+        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100, currency: "USD")
         XCTAssertEqual(g.rows.count, 4)
         XCTAssertEqual(amount(g, "a1|c1"), 42, accuracy: 0.001)   // 60 × 70 / 100
         XCTAssertEqual(amount(g, "a1|c2"), 18, accuracy: 0.001)
@@ -33,7 +33,7 @@ final class GridSeedTests: XCTestCase {
             (id: "a1", amount: 33.33), (id: "a2", amount: 33.33), (id: "a3", amount: 33.34),
         ]
         let halves: [(id: String?, amount: Double)] = [(id: "c1", amount: 50), (id: "c2", amount: 50)]
-        let g = PurchaseFlow.seedGrid(accounts: thirds, categories: halves, total: 100)
+        let g = PurchaseFlow.seedGrid(accounts: thirds, categories: halves, total: 100, currency: "USD")
         XCTAssertEqual(g.rows.count, 6)
         XCTAssertEqual(g.allocated, 100, accuracy: 0.001)
         XCTAssertTrue(PurchaseFlow.isBalanced(g))
@@ -43,7 +43,7 @@ final class GridSeedTests: XCTestCase {
     /// absent one, and its key must round-trip.
     func test_anUncategorisedColumnIsSeededLikeAnyOther() {
         let withNil: [(id: String?, amount: Double)] = [(id: "c1", amount: 70), (id: nil, amount: 30)]
-        let g = PurchaseFlow.seedGrid(accounts: cards, categories: withNil, total: 100)
+        let g = PurchaseFlow.seedGrid(accounts: cards, categories: withNil, total: 100, currency: "USD")
         XCTAssertEqual(amount(g, PurchaseFlow.cellKey(account: "a1", category: nil)), 18, accuracy: 0.001)
     }
 
@@ -51,12 +51,12 @@ final class GridSeedTests: XCTestCase {
     /// The new cells float, so they take the remainder rather than fighting the
     /// figures the user set.
     func test_addingACardLeavesTypedCellsAlone() {
-        var g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100)
+        var g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100, currency: "USD")
         g.setAmount("a1|c1", 50)          // the user corrects one cell
         g.setAmount("a1|c2", 10)
 
         let three = cards + [(id: "a3", amount: 0)]
-        let back = PurchaseFlow.reseedGrid(g, accounts: three, categories: cats, total: 100)
+        let back = PurchaseFlow.reseedGrid(g, accounts: three, categories: cats, total: 100, currency: "USD")
 
         XCTAssertEqual(amount(back, "a1|c1"), 50, accuracy: 0.001, "what the user typed still stands")
         XCTAssertEqual(amount(back, "a1|c2"), 10, accuracy: 0.001)
@@ -66,9 +66,9 @@ final class GridSeedTests: XCTestCase {
 
     /// Removing a category on page 1 takes its cells with it.
     func test_removingACategoryDropsItsCells() {
-        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100)
+        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100, currency: "USD")
         let back = PurchaseFlow.reseedGrid(g, accounts: cards,
-                                           categories: [(id: "c1", amount: 100)], total: 100)
+                                           categories: [(id: "c1", amount: 100)], total: 100, currency: "USD")
         XCTAssertEqual(back.rows.count, 2)
         XCTAssertFalse(back.isTicked("a1|c2"))
     }
@@ -76,14 +76,14 @@ final class GridSeedTests: XCTestCase {
     /// An empty grid seeds from the margins rather than merging with nothing.
     func test_reseedingAnEmptyGridIsJustSeeding() {
         let back = PurchaseFlow.reseedGrid(SplitAllocation(total: 0),
-                                           accounts: cards, categories: cats, total: 100)
+                                           accounts: cards, categories: cats, total: 100, currency: "USD")
         XCTAssertEqual(amount(back, "a1|c1"), 42, accuracy: 0.001)
         XCTAssertTrue(PurchaseFlow.isBalanced(back))
     }
 
     /// No amount yet means nothing to divide — seeding must not divide by zero.
     func test_seedingWithNoTotalProducesEmptyCells() {
-        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 0)
+        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 0, currency: "USD")
         XCTAssertTrue(g.rows.isEmpty)
     }
 
@@ -97,7 +97,7 @@ final class GridSeedTests: XCTestCase {
         let cards: [(id: String?, amount: Double)] = [(id: "a1", amount: 0), (id: "a2", amount: 0)]
         let cats: [(id: String?, amount: Double)] = [(id: "c1", amount: 0), (id: "c2", amount: 0)]
 
-        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100)
+        let g = PurchaseFlow.seedGrid(accounts: cards, categories: cats, total: 100, currency: "USD")
         XCTAssertEqual(g.rows.count, 4, "two cards by two categories is four cells")
         XCTAssertEqual(g.allocated, 100, accuracy: 0.001, "divided evenly, and exactly")
         XCTAssertTrue(PurchaseFlow.isBalanced(g))
@@ -112,7 +112,7 @@ final class GridSeedTests: XCTestCase {
         let cats: [(id: String?, amount: Double)] = [(id: "c1", amount: 0), (id: "c2", amount: 0)]
 
         let g = PurchaseFlow.reseedGrid(SplitAllocation(total: 0),
-                                        accounts: cards, categories: cats, total: 100)
+                                        accounts: cards, categories: cats, total: 100, currency: "USD")
         XCTAssertEqual(g.rows.count, 4)
         XCTAssertEqual(g.allocated, 100, accuracy: 0.001)
     }
@@ -149,7 +149,7 @@ final class GridSeedTests: XCTestCase {
             gridRow("p1", account: "a1", group: "g1", cells: [("c1", 40), ("c2", 20)]),
             gridRow("p2", account: "a2", group: "g1", cells: [("c1", 30), ("c2", 10)]),
         ]
-        let seed = PurchaseFlow.seedGrid(from: rows)
+        let seed = PurchaseFlow.seedGrid(from: rows, defaultCurrency: "USD")
         XCTAssertEqual(seed.accountIds, ["a1", "a2"])
         XCTAssertEqual(seed.categoryIds.map { $0 ?? "" }, ["c1", "c2"])
         XCTAssertEqual(amount(seed.alloc, "a1|c1"), 40, accuracy: 0.001)
@@ -166,7 +166,7 @@ final class GridSeedTests: XCTestCase {
             gridRow("p1", account: "a1", group: "g1", cells: [("c1", 40), ("c2", 20)], origCurrency: "EUR"),
             gridRow("p2", account: "a2", group: "g1", cells: [("c1", 30), ("c2", 10)], origCurrency: "EUR"),
         ]
-        let seed = PurchaseFlow.seedGrid(from: rows)
+        let seed = PurchaseFlow.seedGrid(from: rows, defaultCurrency: "USD")
         XCTAssertEqual(seed.currency, "EUR")
         XCTAssertEqual(amount(seed.alloc, "a1|c1"), 40, accuracy: 0.001, "€40 as typed")
     }
@@ -177,7 +177,7 @@ final class GridSeedTests: XCTestCase {
         var single = gridRow("p2", account: "a2", group: "g1", cells: [("c1", 40)])
         single.category = "c1"
         let rows = [gridRow("p1", account: "a1", group: "g1", cells: [("c1", 40), ("c2", 20)]), single]
-        let seed = PurchaseFlow.seedGrid(from: rows)
+        let seed = PurchaseFlow.seedGrid(from: rows, defaultCurrency: "USD")
         XCTAssertEqual(amount(seed.alloc, "a2|c1"), 40, accuracy: 0.001)
         XCTAssertNil(seed.alloc.rows.first { $0.id == "a2|c2" }, "it bought nothing there")
         XCTAssertEqual(seed.alloc.total, 100, accuracy: 0.001)
@@ -190,8 +190,48 @@ final class GridSeedTests: XCTestCase {
             gridRow("p1", account: "a1", group: "g1", cells: [("c1", 99), ("c2", 1)]),
             gridRow("p2", account: "a2", group: "g1", cells: [("c1", 50), ("c2", 50)]),
         ]
-        let seed = PurchaseFlow.seedGrid(from: rows)
+        let seed = PurchaseFlow.seedGrid(from: rows, defaultCurrency: "USD")
         XCTAssertEqual(amount(seed.alloc, "a1|c2"), 1, accuracy: 0.001, "a lopsided cell stays lopsided")
         XCTAssertTrue(seed.alloc.rows.allSatisfy(\.pinned))
+    }
+
+    // MARK: the currency's own precision on the rebuild paths (#927)
+
+    /// Going back to page 1 in a yen purchase and adding a card: the typed cells
+    /// stand, and the new card's cells divide what is left in WHOLE yen.
+    func test_addingACardToAYenGridKeepsTypedCells_andGivesTheNewCardWholeYen() {
+        let one: [(id: String?, amount: Double)] = [(id: "a1", amount: 0)]
+        let twoCats: [(id: String?, amount: Double)] = [(id: "c1", amount: 0), (id: "c2", amount: 0)]
+        var g = PurchaseFlow.seedGrid(accounts: one, categories: twoCats, total: 1001, currency: "JPY")
+        g.setAmount("a1|c1", 300)
+        g.setAmount("a1|c2", 200)
+
+        let two = one + [(id: "a2", amount: 0)]
+        let back = PurchaseFlow.reseedGrid(g, accounts: two, categories: twoCats, total: 1001, currency: "JPY")
+
+        XCTAssertEqual(back.currency, "JPY")
+        XCTAssertEqual(amount(back, "a1|c1"), 300, "what the user typed still stands")
+        XCTAssertEqual(amount(back, "a1|c2"), 200)
+        // ¥501 left over two cells: the share is 250.5, rounded half away from
+        // zero to ¥251, and the last cell takes the remainder — not 250.50 each.
+        XCTAssertEqual(amount(back, "a2|c1"), 251)
+        XCTAssertEqual(amount(back, "a2|c2"), 250, "the last cell takes the remainder")
+        XCTAssertTrue(PurchaseFlow.isBalanced(back))
+    }
+
+    /// A dinar grid reopens in the currency stored on its lines, keeping fils:
+    /// 10.001 stays 10.001 even though the sheet's fallback currency has cents.
+    func test_aDinarGridReopensInItsStoredCurrency_keepingFils() {
+        let rows = [
+            gridRow("p1", account: "a1", group: "g1", cells: [("c1", 2.5), ("c2", 2.5)], origCurrency: "BHD"),
+            gridRow("p2", account: "a2", group: "g1", cells: [("c1", 2.5), ("c2", 2.501)], origCurrency: "BHD"),
+        ]
+        let seed = PurchaseFlow.seedGrid(from: rows, defaultCurrency: "USD")
+        XCTAssertEqual(seed.currency, "BHD")
+        XCTAssertEqual(seed.alloc.currency, "BHD")
+        XCTAssertEqual(seed.alloc.total, 10.001, accuracy: 1e-9, "not rounded to 10.00")
+        XCTAssertEqual(amount(seed.alloc, "a2|c2"), 2.501, accuracy: 1e-9)
+        XCTAssertTrue(PurchaseFlow.isBalanced(seed.alloc))
+        XCTAssertNil(seed.alloc.problem)
     }
 }

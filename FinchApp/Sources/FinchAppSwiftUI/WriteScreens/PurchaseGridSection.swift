@@ -107,7 +107,9 @@ struct PurchaseGridSection: View {
         Binding(
             get: {
                 guard let row = alloc.rows.first(where: { $0.id == key }), row.amount != 0 else { return "" }
-                return DecimalInput.text(abs(row.amount), currency: currency)   // the currency's own digits (#926)
+                // The currency's own digits, as the amount field limits typing to
+                // (#926, #927): "250" in yen, "2.501" in dinar, "12.50" in dollars.
+                return DecimalInput.text(abs(row.amount), currency: currency)
             },
             set: { text in
                 if text.isEmpty { alloc.setAmount(key, nil) }

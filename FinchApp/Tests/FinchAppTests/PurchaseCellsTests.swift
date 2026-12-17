@@ -33,8 +33,9 @@ final class PurchaseCellsTests: XCTestCase {
 
     // MARK: the payload
 
-    private func alloc(total: Double, _ cells: [(String, String?, Double)]) -> SplitAllocation {
-        var a = SplitAllocation(total: total)
+    private func alloc(total: Double, currency: String = "USD",
+                       _ cells: [(String, String?, Double)]) -> SplitAllocation {
+        var a = SplitAllocation(total: total, currency: currency)
         for (acct, cat, amount) in cells {
             let key = PurchaseFlow.cellKey(account: acct, category: cat)
             a.tick(key)
@@ -144,6 +145,69 @@ final class PurchaseCellsTests: XCTestCase {
         XCTAssertEqual(PurchaseFlow.splitAxis(accounts: 3, categories: 1), .accounts)
         XCTAssertEqual(PurchaseFlow.splitAxis(accounts: 2, categories: 2), .both)
         XCTAssertEqual(PurchaseFlow.splitAxis(accounts: 1, categories: 1), .none)
+    }
+
+    // MARK: the currency's own precision (#927)
+    //
+    // "Fully allocated" is within half the purchase currency's smallest unit —
+    // the engine's own line (`Currencies.halfMinorUnit`): 0.005 for dollars, as
+    // before; ¥0.5; 0.0005 BHD.
+
+    func test_aYenGridOffByLessThanHalfAYenIsFullyAllocated() {
+        // A total carrying a fraction of a yen (a converted figure) against
+        // whole-yen cells. Nobody can type the difference, and nothing shows it.
+        let a = alloc(total: 1000.4, currency: "JPY", [("a1", "c1", 600), ("a2", "c1", 400)])
+        XCTAssertTrue(PurchaseFlow.isBalanced(a))
+    }
+
+    func test_aYenGridOffByMoreThanHalfAYenIsNot() {
+        let a = alloc(total: 1000.6, currency: "JPY", [("a1", "c1", 600), ("a2", "c1", 400)])
+        XCTAssertFalse(PurchaseFlow.isBalanced(a))
+        let aYenShort = alloc(total: 1000, currency: "JPY", [("a1", "c1", 600), ("a2", "c1", 399)])
+        XCTAssertFalse(PurchaseFlow.isBalanced(aYenShort))
+    }
+
+    func test_aDinarGridOffByTwoFilsIsNotFullyAllocated() {
+        let a = alloc(total: 10, currency: "BHD", [("a1", "c1", 5), ("a2", "c1", 5.002)])
+        XCTAssertFalse(PurchaseFlow.isBalanced(a))
+        XCTAssertEqual(PurchaseFlow.unallocated(a), -0.002, accuracy: 1e-9)
+
+        let exact = alloc(total: 10, currency: "BHD", [("a1", "c1", 4.998), ("a2", "c1", 5.002)])
+        XCTAssertTrue(PurchaseFlow.isBalanced(exact))
+    }
+
+    func test_aDollarGridIsFullyAllocatedExactlyAsBefore() {
+        let underHalfACent = alloc(total: 100.004, [("a1", "c1", 60), ("a2", "c1", 40)])
+        XCTAssertTrue(PurchaseFlow.isBalanced(underHalfACent))
+        let aCentShort = alloc(total: 100, [("a1", "c1", 60), ("a2", "c1", 39.99)])
+        XCTAssertFalse(PurchaseFlow.isBalanced(aCentShort))
+    }
+
+    /// Seeding from both margins rounds every cell, and the last cell's balancing
+    /// amount, to the purchase currency — whole yen, not 166.50.
+    func test_aSeededYenGridHasWholeYenCells_theLastBalancing() {
+        let g = PurchaseFlow.seedGrid(accounts: [("a1", 333), ("a2", 667)],
+                                      categories: [("c1", 500), ("c2", 500)],
+                                      total: 1000, currency: "JPY")
+        XCTAssertEqual(g.rows.map(\.amount), [167, 167, 334, 332])
+        XCTAssertTrue(PurchaseFlow.isBalanced(g))
+    }
+
+    func test_aSeededDinarGridKeepsFils_theLastBalancing() {
+        let g = PurchaseFlow.seedGrid(accounts: [("a1", 3.333), ("a2", 6.667)],
+                                      categories: [("c1", 4.5), ("c2", 5.5)],
+                                      total: 10, currency: "BHD")
+        XCTAssertEqual(g.rows.map(\.amount), [1.5, 1.833, 3.0, 3.667])
+        XCTAssertEqual(g.allocated, 10, accuracy: 1e-9)
+    }
+
+    /// A cell worth a few fils is money, not a zero: it is sent. Rounded to
+    /// cents, 0.004 BHD read as nothing and the leg silently disappeared.
+    func test_aFewFilsIsACellNotAZero() {
+        let a = alloc(total: 10, currency: "BHD", [("a1", "c1", 9.996), ("a2", "c1", 0.004)])
+        let cells = PurchaseFlow.cells(from: a, kind: .expense)
+        XCTAssertEqual(cells.count, 2)
+        XCTAssertEqual(cells.compactMap(cellAmount).last ?? 0, -0.004, accuracy: 1e-9)
     }
 
     private func cellAmount(_ v: JSONValue) -> Double? {

@@ -84,7 +84,7 @@ enum PurchaseFlow {
     /// to type into. Only the payload drops it.
     static func cells(from alloc: SplitAllocation, kind: AddTxKind) -> [JSONValue] {
         let sign: Double = (kind == .income || kind == .refund) ? 1 : -1
-        return alloc.rows.filter { SplitAllocation.round2(abs($0.amount)) > 0 }.map { row in
+        return alloc.rows.filter { alloc.rounded(abs($0.amount)) > 0 }.map { row in
             let parts = splitCellKey(row.id)
             var o: [String: JSONValue] = [
                 "accountId": .string(parts.account),
@@ -104,8 +104,12 @@ enum PurchaseFlow {
     static func unallocated(_ alloc: SplitAllocation) -> Double {
         alloc.total - alloc.allocated
     }
+    /// Within half the purchase currency's smallest unit — the engine's own line
+    /// (`Currencies.halfMinorUnit`, #758): 0.005 for a two-decimal currency, as
+    /// before; ¥0.5; 0.0005 BHD. A difference smaller than that cannot be typed
+    /// in the currency, and `displayNative` would show it as nothing.
     static func isBalanced(_ alloc: SplitAllocation) -> Bool {
-        abs(unallocated(alloc)) < 0.005
+        abs(unallocated(alloc)) < Currencies.halfMinorUnit(for: alloc.currency)
     }
 
     // MARK: - Seeding page 2
@@ -121,10 +125,13 @@ enum PurchaseFlow {
     /// and the numbers already typed on page 1 are honoured rather than thrown
     /// away. Opening empty would demand four more entries for a 2×2 and twelve
     /// for a 3×4.
+    ///
+    /// `currency` is the purchase's — the one page 2 types in. Every cell, and the
+    /// last one's balancing amount, is rounded to its minor units.
     static func seedGrid(accounts: [(id: String?, amount: Double)],
                          categories: [(id: String?, amount: Double)],
-                         total: Double) -> SplitAllocation {
-        var out = SplitAllocation(total: total)
+                         total: Double, currency: String) -> SplitAllocation {
+        var out = SplitAllocation(total: total, currency: currency)
         guard total > 0, !accounts.isEmpty, !categories.isEmpty else { return out }
 
         let keys = accounts.flatMap { a in categories.map { c in cellKey(account: a.id ?? "", category: c.id) } }
@@ -145,7 +152,7 @@ enum PurchaseFlow {
         for a in accounts {
             for c in categories {
                 cells.append((cellKey(account: a.id ?? "", category: c.id),
-                              SplitAllocation.round2(a.amount * c.amount / total)))
+                              out.rounded(a.amount * c.amount / total)))
             }
         }
         // N independent roundings will not generally sum to the total, so the
@@ -153,7 +160,7 @@ enum PurchaseFlow {
         // its final floating row, and the engine on its final leg.
         if let last = cells.indices.last {
             let others = cells.dropLast().reduce(0) { $0 + $1.amount }
-            cells[last].amount = SplitAllocation.round2(total - others)
+            cells[last].amount = out.rounded(total - others)
         }
         for cell in cells { out.setAmount(cell.key, cell.amount) }
         return out
@@ -165,14 +172,17 @@ enum PurchaseFlow {
     /// arrive UNPINNED, so `redistribute` hands them whatever is left instead of
     /// them fighting the figures already set. Cells whose card or category left
     /// the selection simply are not rebuilt.
+    ///
+    /// `currency` is the purchase's NOW, which page 1 may have changed: kept
+    /// cells are re-rounded to it, as the amount fields re-trim their text.
     static func reseedGrid(_ current: SplitAllocation,
                            accounts: [(id: String?, amount: Double)],
                            categories: [(id: String?, amount: Double)],
-                           total: Double) -> SplitAllocation {
+                           total: Double, currency: String) -> SplitAllocation {
         guard !current.rows.isEmpty else {
-            return seedGrid(accounts: accounts, categories: categories, total: total)
+            return seedGrid(accounts: accounts, categories: categories, total: total, currency: currency)
         }
-        var out = SplitAllocation(total: total)
+        var out = SplitAllocation(total: total, currency: currency)
         for a in accounts {
             for c in categories {
                 let key = cellKey(account: a.id ?? "", category: c.id)
@@ -243,7 +253,10 @@ enum PurchaseFlow {
     ///
     /// Rows arrive PINNED: they are figures the user set before and must not be
     /// re-divided just by opening the sheet.
-    static func seedGrid(from rows: [Tx]) -> GridSeed {
+    ///
+    /// `defaultCurrency` is what the cells are in when no leg names a currency of
+    /// its own — the currency the Edit sheet then shows the grid in.
+    static func seedGrid(from rows: [Tx], defaultCurrency: String) -> GridSeed {
         var accountIds: [String] = []
         var categoryIds: [String?] = []
         var cells: [(key: String, amount: Double)] = []
@@ -261,7 +274,9 @@ enum PurchaseFlow {
             }
         }
 
-        var alloc = SplitAllocation(total: SplitAllocation.round2(cells.reduce(0) { $0 + $1.amount }))
+        let cellCurrency = currency ?? defaultCurrency
+        var alloc = SplitAllocation(total: Currencies.roundToMinorUnits(cells.reduce(0) { $0 + $1.amount }, for: cellCurrency),
+                                    currency: cellCurrency)
         for cell in cells {
             alloc.tick(cell.key)
             alloc.setAmount(cell.key, cell.amount)

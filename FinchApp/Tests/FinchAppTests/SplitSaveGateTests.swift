@@ -17,7 +17,7 @@ final class SplitSaveGateTests: XCTestCase {
     /// A reopened two-card split of 100.
     private func reopened() -> SplitAllocation {
         SplitAllocation.merging([(id: Optional("a1"), amount: 60),
-                                 (id: Optional("a2"), amount: 40)], total: 100)
+                                 (id: Optional("a2"), amount: 40)], total: 100, currency: "USD")
     }
 
     func test_aReopenedSplitStartsAgreeingWithItsTotal() {
@@ -56,7 +56,7 @@ final class SplitSaveGateTests: XCTestCase {
 
     /// A single row is not a split, and must never be blocked.
     func test_aSingleRowIsNeverBlocked() {
-        var alloc = SplitAllocation.merging([(id: Optional("a1"), amount: 100)], total: 100)
+        var alloc = SplitAllocation.merging([(id: Optional("a1"), amount: 100)], total: 100, currency: "USD")
         alloc.setTotal(120)
         XCTAssertNil(alloc.problem, "one row is a plain purchase, not a split")
     }

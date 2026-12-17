@@ -145,7 +145,8 @@ struct EditTransactionSheet: View {
         // re-divide amounts the user set earlier; repeated categories fold together.
         _splitAlloc = State(initialValue: .merging(
             (txn.splits ?? []).map { (id: $0.categoryId, amount: $0.amount) },
-            total: abs(txn.nativeAmount ?? txn.amount)))
+            total: abs(txn.nativeAmount ?? txn.amount),
+            currency: txn.currency ?? FinchStore.shared.baseCurrency))
     }
 
     /// Simple single-account entries can be re-typed expense/income/refund.
@@ -570,7 +571,8 @@ struct EditTransactionSheet: View {
                 if legs.count >= 2 {
                     accountAlloc = SplitAllocation.merging(
                         legs.map { (id: Optional($0.account), amount: abs($0.amount)) },
-                        total: abs(legs.reduce(0) { $0 + $1.amount }))
+                        total: abs(legs.reduce(0) { $0 + $1.amount }),
+                        currency: currencyCode.isEmpty ? accountCurrency : currencyCode)
                 } else {
                     accountAlloc.setTotal(abs(txn.nativeAmount ?? txn.amount))
                 }
@@ -578,7 +580,8 @@ struct EditTransactionSheet: View {
                 // The margins are DERIVED from the cells rather than stored —
                 // nothing persists "the card split" separately from the purchase.
                 if isGrid {
-                    let seeded = PurchaseFlow.seedGrid(from: groupRows)
+                    let seeded = PurchaseFlow.seedGrid(from: groupRows,
+                                                       defaultCurrency: currencyCode.isEmpty ? accountCurrency : currencyCode)
                     gridAlloc = seeded.alloc
                     openingAccountIds = seeded.accountIds
                     if let ccy = seeded.currency { currencyCode = ccy }
@@ -596,8 +599,10 @@ struct EditTransactionSheet: View {
                             byCategory[i].amount += row.amount
                         } else { byCategory.append((parts.category, row.amount)) }
                     }
-                    accountAlloc = SplitAllocation.merging(byAccount, total: seeded.alloc.total)
-                    splitAlloc = SplitAllocation.merging(byCategory, total: seeded.alloc.total)
+                    accountAlloc = SplitAllocation.merging(byAccount, total: seeded.alloc.total,
+                                                           currency: seeded.alloc.currency)
+                    splitAlloc = SplitAllocation.merging(byCategory, total: seeded.alloc.total,
+                                                         currency: seeded.alloc.currency)
                 }
                 if let legs = transferLegs {
                     // Each leg in ITS OWN currency — 110 USD out, 100 EUR in.
@@ -666,7 +671,8 @@ struct EditTransactionSheet: View {
         gridAlloc = PurchaseFlow.reseedGrid(gridAlloc,
                                             accounts: accountAlloc.selection,
                                             categories: splitAlloc.selection,
-                                            total: abs(DecimalInput.parse(amountText) ?? 0))
+                                            total: abs(DecimalInput.parse(amountText) ?? 0),
+                                            currency: currencyCode.isEmpty ? accountCurrency : currencyCode)
         showingGrid = true
     }
 

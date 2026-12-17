@@ -134,7 +134,7 @@ extension SplitAllocationTests {
             (id: "groceries", amount: 10),
             (id: "groceries", amount: 20),
             (id: "household", amount: 28.20),
-        ], total: 58.20)
+        ], total: 58.20, currency: "USD")
         XCTAssertEqual(a.rows.map(\.id), ["groceries", "household"])
         XCTAssertEqual(a.rows.map(\.amount), [30.00, 28.20])
     }
@@ -144,7 +144,7 @@ extension SplitAllocationTests {
     func test_mergedRowsArrivePinned() {
         let a = SplitAllocation.merging([
             (id: "a", amount: 70), (id: "b", amount: 30),
-        ], total: 100)
+        ], total: 100, currency: "USD")
         XCTAssertEqual(a.rows.map(\.pinned), [true, true])
         XCTAssertEqual(a.rows.map(\.amount), [70, 30])
     }
@@ -152,7 +152,7 @@ extension SplitAllocationTests {
     func test_mergingMapsNilCategoryToTheUncategorisedRow() {
         let a = SplitAllocation.merging([
             (id: nil, amount: 5), (id: "a", amount: 5),
-        ], total: 10)
+        ], total: 10, currency: "USD")
         XCTAssertEqual(a.rows.map(\.id), ["", "a"])
     }
 
@@ -305,10 +305,121 @@ extension SplitAllocationTests {
     /// A reopened split HAS amounts, and there the largest still wins outright.
     func test_theDominantRowIsStillTheLargestWhenAmountsExist() {
         var a = SplitAllocation.merging([(id: Optional("c1"), amount: 70),
-                                         (id: Optional("c2"), amount: 30)], total: 100)
+                                         (id: Optional("c2"), amount: 30)], total: 100, currency: "USD")
         XCTAssertEqual(a.dominantId, "c1")
         a.setAmount("c2", 90)
         XCTAssertEqual(a.dominantId, "c2", "the largest, not the newest")
     }
 
+    // MARK: - The currency's own precision (#927)
+    //
+    // The rows are typed in the currency the split page shows, so they round to
+    // THAT currency's minor units (ISO 4217): whole yen, three-decimal dinar.
+    // Two-decimal currencies keep exactly today's cents.
+
+    func test_yenRowsDivideInWholeYen_theLastRowTakingTheRemainder() {
+        var a = SplitAllocation(total: 1000, currency: "JPY")
+        a.tick("a"); a.tick("b"); a.tick("c")
+        XCTAssertEqual(a.rows.map(\.amount), [333, 333, 334],
+                       "no fraction of a yen anyone could type or see")
+        XCTAssertEqual(a.allocated, 1000)
+    }
+
+    func test_dinarRowsDivideInFils() {
+        var a = SplitAllocation(total: 10, currency: "BHD")
+        a.tick("a"); a.tick("b"); a.tick("c")
+        XCTAssertEqual(a.rows.map(\.amount), [3.333, 3.333, 3.334])
+        XCTAssertEqual(a.allocated, 10, accuracy: 1e-9)
+    }
+
+    func test_aTypedDinarAmountKeepsItsThirdDecimal() {
+        var a = SplitAllocation(total: 10, currency: "BHD")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 1.234)
+        XCTAssertEqual(a.rows.map(\.amount), [1.234, 8.766])
+    }
+
+    func test_dollarRowsStillDivideInCents() {
+        var a = SplitAllocation(total: 100, currency: "USD")
+        a.tick("a"); a.tick("b"); a.tick("c")
+        XCTAssertEqual(a.rows.map(\.amount), [33.33, 33.33, 33.34])
+        a.setAmount("a", 12.345)
+        XCTAssertEqual(a.rows[0].amount, 12.35, "half a cent still rounds away from zero")
+    }
+
+    func test_mergingRoundsInTheCurrencyItIsGiven() {
+        let yen = SplitAllocation.merging([(id: Optional("a"), amount: 600.4), (id: "b", amount: 399.6)],
+                                          total: 1000, currency: "JPY")
+        XCTAssertEqual(yen.rows.map(\.amount), [600, 400])
+        let dinar = SplitAllocation.merging([(id: Optional("a"), amount: 1.2346), (id: "b", amount: 8.766)],
+                                            total: 10, currency: "BHD")
+        XCTAssertEqual(dinar.rows.map(\.amount), [1.235, 8.766])
+    }
+
+    // The Save gate allows one minor unit per funded row: 0.01 per row in dollars,
+    // as before; ¥1 per row in yen; 0.001 per row in dinar.
+
+    func test_aYenSplitOffByLessThanAYenPerRowIsAccepted() {
+        // A total with a fraction of a yen (a converted figure) against whole-yen
+        // rows. Was refused against the old flat 0.01-per-row.
+        var a = SplitAllocation(total: 1000.4, currency: "JPY")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 500); a.setAmount("b", 500)
+        XCTAssertNil(a.problem)
+    }
+
+    func test_aYenSplitOffByMoreThanAYenPerRowIsRefused() {
+        var a = SplitAllocation(total: 1000, currency: "JPY")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 500); a.setAmount("b", 503)
+        XCTAssertEqual(a.problem, .sumMismatch)
+    }
+
+    func test_aDinarSplitOffByMoreThanAFilsPerRowIsRefused() {
+        // Was accepted: the old flat 0.01 per row let 20 fils through on two rows,
+        // and the rows were rounded to 5.00 anyway.
+        var a = SplitAllocation(total: 10, currency: "BHD")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 5); a.setAmount("b", 5.003)
+        XCTAssertEqual(a.problem, .sumMismatch)
+    }
+
+    func test_aDinarSplitWithinAFilsPerRowIsAccepted() {
+        // The same slack a dollar split has always had (a cent per row), one
+        // currency over.
+        var a = SplitAllocation(total: 10, currency: "BHD")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 5); a.setAmount("b", 5.001)
+        XCTAssertNil(a.problem)
+    }
+
+    func test_aDollarSplitKeepsItsCentPerRow() {
+        var within = SplitAllocation(total: 100, currency: "USD")
+        within.tick("a"); within.tick("b")
+        within.setAmount("a", 50); within.setAmount("b", 50.01)
+        XCTAssertNil(within.problem, "a cent on two rows, accepted as before")
+
+        var beyond = SplitAllocation(total: 100, currency: "USD")
+        beyond.tick("a"); beyond.tick("b")
+        beyond.setAmount("a", 50); beyond.setAmount("b", 50.03)
+        XCTAssertEqual(beyond.problem, .sumMismatch, "three cents on two rows, refused as before")
+    }
+
+    func test_anUnknownCurrencyBehavesLikeADollar() {
+        var a = SplitAllocation(total: 100)
+        a.tick("a"); a.tick("b"); a.tick("c")
+        XCTAssertEqual(a.rows.map(\.amount), [33.33, 33.33, 33.34], "ISO's default is two decimals")
+    }
+
+    /// Pins the dollar allowance at a cent per row (0.03 on three rows), not the
+    /// engine's half cent (0.015): two cents over on three rows is accepted, as
+    /// it always was. The difference is 0.01999999999999602, inside either
+    /// rounding of "two cents".
+    func test_aDollarSplitIsAllowedACentPerRow_notHalfACent() {
+        var a = SplitAllocation(total: 100, currency: "USD")
+        a.tick("a"); a.tick("b"); a.tick("c")
+        a.setAmount("a", 33.33); a.setAmount("b", 33.33); a.setAmount("c", 33.36)
+        XCTAssertEqual(a.allocated - a.total, 0.02, accuracy: 0.0001)
+        XCTAssertNil(a.problem)
+    }
 }

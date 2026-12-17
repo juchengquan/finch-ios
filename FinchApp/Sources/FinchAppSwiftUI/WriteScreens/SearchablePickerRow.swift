@@ -254,7 +254,8 @@ private struct SearchablePickerSheet<RowContent: View>: View {
                         staged = dominant
                         selection = dominant
                     }
-                    splitting.wrappedValue = SplitAllocation(total: splitting.wrappedValue.total)
+                    splitting.wrappedValue = SplitAllocation(total: splitting.wrappedValue.total,
+                                                              currency: splitting.wrappedValue.currency)
                 }
             }
             .toolbar {

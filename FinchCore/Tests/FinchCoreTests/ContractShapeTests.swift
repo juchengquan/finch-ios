@@ -105,14 +105,12 @@ final class ContractShapeTests: XCTestCase {
         XCTAssertTrue(d.allSatisfy { $0.hasPrefix("table tags: ") && $0.contains("foreign key") }, "\(d)")
     }
 
-    /// The count keys are the web's CONTRACT_COUNT_KEYS, in order.
+    /// The count keys are the web's CONTRACT_COUNT_KEYS, in order:
+    /// contract/fixtures/count-keys.json is written from it by the web
+    /// (finch's frontend/scripts/write-contract-fixtures.ts), so this runs without
+    /// the web tree.
     func testTheCountKeysAreTheWebs() throws {
-        let web = try String(contentsOf: ContractFixtures.repo.appendingPathComponent("frontend/lib/db/core/contract-shape.ts"),
-                             encoding: .utf8)
-        let start = try XCTUnwrap(web.range(of: "export const CONTRACT_COUNT_KEYS: readonly string[] = ["))
-        let end = try XCTUnwrap(web.range(of: "];", range: start.upperBound..<web.endIndex))
-        let keys = web[start.upperBound..<end.lowerBound].split(separator: "'", omittingEmptySubsequences: false)
-            .enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        let keys = try XCTUnwrap(ContractFixtures.json("fixtures/count-keys.json") as? [String])
         XCTAssertEqual(keys, ContractShape.countKeys)
     }
 }

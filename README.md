@@ -30,7 +30,7 @@ first, see [`swiftui-vs-uikit.md`](swiftui-vs-uikit.md).
 swift build
 swift test
 xcodegen generate --spec project.yml,project-mac.yml
-scripts/ci-local.sh --all --ui        # the full local gate on this machine
+scripts/ci-local.sh --ui             # the full local gate on this machine
 ```
 
 The Xcode projects are generated and git-ignored; run `xcodegen` after changing

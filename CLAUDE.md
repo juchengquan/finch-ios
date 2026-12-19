@@ -1,8 +1,8 @@
-# ios/CLAUDE.md
+# CLAUDE.md (finch-ios)
 
-The **native port of finch** — the SwiftUI app under `ios/`, shared by iOS, macOS
+The **native port of finch** — the app in this repository, shared by iOS, macOS
 (`FinchMac`), watchOS, the Widget, and the Share extension. Active work happens here; the
-root `CLAUDE.md` documents the web `frontend/`. Design docs: `plans/ios-macos/` (start at
+the web app lives in `juchengquan/finch`. Design docs: `plans/` (start at
 `IOS_MACOS_INDEX.md`; gap matrix in `IOS_MACOS_UI_GAP_AUDIT.md`, build-out plan in
 `IOS_MACOS_UI_REMEDIATION_PLAN.md`). The web is active again (2026-12-14) as a desk
 companion that ports native features only when needed; `frontend/lib/db` stays the
@@ -38,10 +38,10 @@ parity reference, and the database format is a contract both engines follow
 > `project-mac.yml`. Generate **both**: `xcodegen generate --spec project.yml,project-mac.yml`
 > — before building, and again after adding any file under `FinchApp/Sources/` (new files
 > enter a project only on regen; plain `xcodegen generate` does iOS only). Split so the
-> iOS localization export cannot compile macOS — see `ios/project-mac.yml`'s header.
+> iOS localization export cannot compile macOS — see `project-mac.yml`'s header.
 
 - **`swift build` / `swift test` build only `FinchCore`** (package rooted at
-  `ios/Package.swift`; there is no `ios/FinchCore/Package.swift`). App targets build via
+  `Package.swift`; there is no `FinchCore/Package.swift`). App targets build via
   the generated Xcode projects, not SwiftPM.
 - **CLI:** if `xcode-select -p` says `CommandLineTools`, prefix xcodebuild with
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
@@ -79,37 +79,33 @@ build, not the code — so iOS-only modifiers stay shimmed in `Common/PlatformCo
 
 ## Test
 
-- **`cd ios && swift build && swift test`** = `FinchCoreTests` + the four `ParityTests`
+- **`swift build && swift test`** = `FinchCoreTests` + the four `ParityTests`
   gates. App-level tests run via the Xcode `FinchApp` scheme.
-- **Regenerate parity fixtures:** `cd frontend && bun scripts/export-fixtures.ts`. Gotchas
-  (also in `ios/README.md`):
-  - The export is deterministic (fixed clock, counting ids, fixed zip dates), so commit
-    whatever it changes. The PR `guards` job and `ci-local.sh` run
-    `bun scripts/check-fixtures.ts`, which fails when the committed fixtures don't match
-    a fresh export; the post-merge `ios` job tests the committed files without
-    regenerating them.
+- **Parity fixtures come from finch**, like `contract/`: the web's
+  `cd frontend && bun scripts/export-fixtures.ts` writes them, and finch's
+  `bun contract/tools/sync-ios.ts <this repo>` carries them here. Never edit them here.
+  Gotchas (also in `README.md`):
   - **No wall-clock-dated actions in `WRITE_SEQUENCE`** (e.g. `createAccount` with
     `openingBalance` stamps "today" → oracle fails the next day). `postScheduled` is fine —
     it takes an explicit date.
 
-### The pre-merge iOS gate — `ios/scripts/ci-local.sh`
+### The pre-merge iOS gate — `scripts/ci-local.sh`
 
 ```bash
-ios/scripts/ci-local.sh                        # the GATE — run before every push (~40 s warm · ~2.5 min cold)
-ios/scripts/ci-local.sh --ui                   # + the iPhone UI tests, whatever the diff
-ios/scripts/ci-local.sh --no-ui                # never the UI tests, whatever the diff
-ios/scripts/ci-local.sh --full                 # cold full rehearsal of the post-merge CI job
-ios/scripts/ci-local.sh --all                  # + the frontend job
-ios/scripts/ci-local.sh --sim "ios-mysim"      # pin the simulator
+scripts/ci-local.sh                        # the GATE — run before every push (~40 s warm · ~2.5 min cold)
+scripts/ci-local.sh --ui                   # + the iPhone UI tests, whatever the diff
+scripts/ci-local.sh --no-ui                # never the UI tests, whatever the diff
+scripts/ci-local.sh --full                 # cold full rehearsal of the post-merge CI job
+scripts/ci-local.sh --sim "ios-mysim"      # pin the simulator
 ```
 
 **PRs run no Xcode at all** (2026-08-07; hosted `macos-26` queues were 10 min–12 h).
-GitHub's PR check is ubuntu-only (frontend + cheap guards, ~2 min); the **full Apple
+GitHub's PR check is ubuntu-only (the cheap guards, ~2 min); the **full Apple
 suite runs post-merge** as the safety net. **This script is what stands between a bug and
 the base.**
 
 - **The default run IS the gate**: seconds-cost checks + app build + `FinchAppTests` on
-  **warm per-worktree DerivedData** (`ios/DerivedData/ci-local`, gitignored). It skips the
+  **warm per-worktree DerivedData** (`DerivedData/ci-local`, gitignored). It skips the
   duplicated `FinchCoreTests` (step 2's `swift test` already ran those 434 methods) and
   untouched platform builds. Skips are listed every run; all of them run post-merge in CI —
   deferred, not lost, coverage.
@@ -133,7 +129,7 @@ the base.**
 
 > **The one thing that makes local runs lie:** post-merge CI builds your branch **combined
 > with the base**. Behind the base = green locally, red base after merge, on code you
-> don't own. Step 0 refuses to run when behind: `git rebase origin/feat/frontend` first.
+> don't own. Step 0 refuses to run when behind: `git rebase origin/main` first.
 > Rule this out before calling any CI failure "environmental".
 
 **The two i18n guards** (in CI too: guard 1 on every PR in the ubuntu `guards` job,
@@ -155,8 +151,8 @@ in every language with no check failing. Use `String(localized:)` at those sites
 literal `%` inside an interpolated localized string (must round-trip as `%%`); pre-format
 the value instead.
 
-**What a green PR check means:** the required `ios-required` aggregate covers only
-frontend + guards on a PR — no Swift, no Xcode. A red post-merge run files/updates a
+**What a green PR check means:** the required `ios-required` aggregate (`Apple build check`)
+covers only the guards on a PR — no Swift, no Xcode. A red post-merge run files/updates a
 **`post-merge-red` issue** (auto-closed by the next green push run) — check for it before
 diagnosing. If `ci-local.sh` fails on strings you didn't touch, the base is probably
 already red.
@@ -170,9 +166,9 @@ Two layers: the **`FinchCore` engine** (SwiftPM) and the **`FinchApp` shell**.
 Behavioral mirror of the web DB layer, verified against fixtures the web exports
 (`frontend/scripts/export-fixtures.ts`). Modules:
 
-- **`Storage/`** — `Schema+Generated.swift` is **generated** from `contract/schema.sql`
-  (and `baseline.sql`, `versions.json`, `steps/`) by `bun contract/tools/generate.ts` (run
-  from the repo root; `--check` in CI): `Schema.ddl` (double-entry `entries`/`postings`,
+- **`Storage/`** — `Schema+Generated.swift` is **generated in finch** from
+  `contract/schema.sql` (and `baseline.sql`, `versions.json`, `steps/`) by
+  `bun contract/tools/generate.ts`, and synced here like `contract/` itself: `Schema.ddl` (double-entry `entries`/`postings`,
   two-phase `sealed` write, balance/currency triggers, FTS5), `BaselineSchema`,
   `Schema.version`/`frozenVersion`, `ContractSteps.all` and the shape hashes. `Schema.swift`
   only applies it. `Contract*.swift` hold the contract runner, shape check, dump and era
@@ -211,7 +207,7 @@ Behavioral mirror of the web DB layer, verified against fixtures the web exports
   budget/forecast/insights/holdings/reconcile). Compute from these; don't store figures.
 - **`Rules/`** (conditional rules), **`Export/`** (CSV).
 
-**Don't hand-edit** `Schema+Generated.swift` (change `contract/` and regenerate), `Pack`, or
+**Don't hand-edit** `Schema+Generated.swift` (change `contract/` in finch, regenerate, sync), `Pack`, or
 `Audit` (verbatim ports of the TS source). Parity = four `ParityTests/` gates: selectors, audit,
 projection, and a write round-trip replaying `WRITE_SEQUENCE` through Swift `Apply` with
 an id-/timestamp-agnostic snapshot compare.
@@ -362,7 +358,7 @@ currencies. Privacy mode masks every `display*` helper with `"••••"`.
   `DownSync`); treat the transport as unproven.
   **CloudKit *traps* (not throws) when unentitled** — never "simplify" the
   `hasCloudKitEntitlement` guard. Inert until provisioned
-  (`plans/ios-macos/IOS_MACOS_PHASE_8_CLOUDKIT_SETUP.md`).
+  (`plans/IOS_MACOS_PHASE_8_CLOUDKIT_SETUP.md`).
 - **iCloud Drive pack sync (`Sync/ICloudSync.swift`)** — still alive: pushes auto-backup
   `.finch`s to iCloud Drive; surfaces newer packs for **manual** import (never silently
   swaps the live DB). Nil-safe without a ubiquity container.
@@ -417,8 +413,8 @@ edits go in `scripts/zh-manual.json`.
 ## Conventions
 
 - **How a feature gets built:** brainstorm → design → plan → execution (one task at a
-  time, reviewed between) → PR to `feat/frontend` → the user merges → delete worktree +
-  branch. Each feature gets its **own worktree off `origin/feat/frontend`**
+  time, reviewed between) → PR to `main` → the user merges → delete worktree +
+  branch. Each feature gets its **own worktree off `origin/main`**
   (e.g. `/tmp/finch-<slug>`); the user edits the main tree concurrently — never
   `git stash` or `git checkout` there. **No `Co-Authored-By` trailer.**
 - **No Xcode work gates a PR** (2026-08-07): PR check is ubuntu-only; the whole Apple
@@ -426,12 +422,12 @@ edits go in `scripts/zh-manual.json`.
   `workflow_dispatch`. Pre-merge gate = `ci-local.sh`; macOS/watchOS breaks are warnings
   (`FINCH_CI_PLATFORMS=1` to gate). `FinchMac` must stay in its own project — inside
   `FinchApp.xcodeproj`, `-exportLocalizations` compiled it regardless of scheme/target/
-  destination (see `ios/project-mac.yml`).
+  destination (see `project-mac.yml`).
   **Still build `FinchMac` when touching `FinchShared`/`FinchAppSwiftUI`:** a macOS-only
   break passes the iOS build (`.topBarTrailing` doesn't exist on macOS), and `FinchMac`
   is the only target compiling `FinchAppSwiftUI/FinchApp.swift` plus every SwiftUI screen
   iOS `excludes:` — a surface that grows with each conversion.
-- **SwiftUI-first** (`ios/swiftui-vs-uikit.md`): UIKit/AppKit only where SwiftUI can't,
+- **SwiftUI-first** (`swiftui-vs-uikit.md`): UIKit/AppKit only where SwiftUI can't,
   bridging the smallest piece behind a `Representable` in `Common/`. 4 sanctioned touches
   today (`Common/ActivityMonitor`, `FinchShare/ShareViewController`,
   `openSettingsURLString`, `NSMetadataQuery`). Deployment floor: **iOS 17 / macOS 14 /
@@ -449,7 +445,7 @@ edits go in `scripts/zh-manual.json`.
   `-resetStore`, `-disableNotifications` (all parsed in `LaunchSequence.run` —
   `FinchApp.swift` is excluded from iOS, so `App.init` parsing is macOS-only dead code on
   iOS), or `finch://add`. Longer recipe:
-  `ios/docs/simulator-ui-driving.md`.
+  `docs/simulator-ui-driving.md`.
 
 ## Known OS issues (device-only)
 
@@ -462,5 +458,5 @@ edits go in `scripts/zh-manual.json`.
   plist key is a livable local opt-out — **never commit it** (Apple will drop the key in
   a future SDK).
   The pushed-scroll-view variant does reproduce on the sim, but `simctl` screenshots
-  don't capture glass layers. See `ios/docs/ios26-liquid-glass-artifacts.md` and
-  `ios/docs/ios26-shadow-variant-matrix.md`.
+  don't capture glass layers. See `docs/ios26-liquid-glass-artifacts.md` and
+  `docs/ios26-shadow-variant-matrix.md`.

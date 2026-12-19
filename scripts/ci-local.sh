@@ -2,8 +2,8 @@
 # THE pre-merge iOS gate. Run it before every push.
 #
 # Pull requests do not run Xcode at all (2026-08-07): hosted macos-26 runners
-# queue 10 min-12 h, so GitHub's PR check is ubuntu-only (frontend + the cheap
-# guards) and the full Apple-platform suite runs POST-MERGE as the safety net.
+# queue 10 min-12 h, so GitHub's PR check is ubuntu-only (the cheap guards)
+# and the full Apple-platform suite runs POST-MERGE as the safety net.
 # What stands between a bug and the base is this script, on this machine.
 #
 # WHY STEP 0 — the non-obvious part:
@@ -13,13 +13,12 @@
 # code it does not own. Step 0 refuses to run when you are behind, because a
 # green result from a stale branch is a false signal rather than a pass.
 #
-#   ios/scripts/ci-local.sh                          # the GATE: run before every push
-#   ios/scripts/ci-local.sh --ui                     # + iPhone UI tests, whatever the diff
-#   ios/scripts/ci-local.sh --no-ui                  # never the UI tests, whatever the diff
-#   ios/scripts/ci-local.sh --full                   # cold full rehearsal of post-merge CI
-#   ios/scripts/ci-local.sh --all                    # + the frontend job
-#   ios/scripts/ci-local.sh --sim "iPhone 17 Pro"    # pin the simulator
-#   FINCH_CI_PLATFORMS=1 ios/scripts/ci-local.sh     # make macOS + watchOS gate again
+#   scripts/ci-local.sh                          # the GATE: run before every push
+#   scripts/ci-local.sh --ui                     # + iPhone UI tests, whatever the diff
+#   scripts/ci-local.sh --no-ui                  # never the UI tests, whatever the diff
+#   scripts/ci-local.sh --full                   # cold full rehearsal of post-merge CI
+#   scripts/ci-local.sh --sim "iPhone 17 Pro"    # pin the simulator
+#   FINCH_CI_PLATFORMS=1 scripts/ci-local.sh     # make macOS + watchOS gate again
 #
 # THREE SHAPES:
 #
@@ -56,15 +55,13 @@
 # catch the drift behind most recent CI failures; the Xcode builds cost minutes.
 set -uo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BASE="${CI_LOCAL_BASE:-origin/feat/frontend}"
-RUN_ALL=0
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BASE="${CI_LOCAL_BASE:-origin/main}"
 FULL=0
 UI=auto   # decided from the diff in step 4, unless --ui / --no-ui
 SIM=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --all) RUN_ALL=1 ;;
     --full) FULL=1 ;;
     --ui) UI=1 ;;
     --no-ui) UI=0 ;;
@@ -104,8 +101,8 @@ export DEVELOPER_DIR
 # FINCH_CI_DERIVED_DATA to a path of your own to keep it warm across runs — use a
 # per-worktree path, never one shared with another checkout.
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/finch-ci.XXXXXX")"
-# FAST keeps DerivedData warm PER WORKTREE — `ios/DerivedData/` is already in
-# ios/.gitignore, so this needs no new ignore rule and it is removed along with
+# FAST keeps DerivedData warm PER WORKTREE — `DerivedData/` is already in
+# .gitignore, so this needs no new ignore rule and it is removed along with
 # the worktree. Per-worktree, never shared, so it cannot reproduce the build.db
 # collision that made warm DerivedData opt-in in the first place.
 #
@@ -115,7 +112,7 @@ RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/finch-ci.XXXXXX")"
 if [ "$FULL" = "1" ]; then
   DD="${FINCH_CI_DERIVED_DATA:-$RUN_DIR/dd}"
 else
-  DD="${FINCH_CI_DERIVED_DATA:-$REPO/ios/DerivedData/ci-local}"
+  DD="${FINCH_CI_DERIVED_DATA:-$REPO/DerivedData/ci-local}"
 fi
 # Kept on failure so the full logs survive for inspection; the summary prints the
 # path. Removed on success, and removed when it is empty (a step-0 bail writes
@@ -237,50 +234,37 @@ fi
 # a resource cannot break a compile. Platform builds exist here to catch
 # macOS/watchOS compile breaks (`.topBarTrailing` and friends); a changed string
 # table produces the same object code either way. They are also generated, never
-# hand-edited (see the i18n section of ios/CLAUDE.md), and guard 1 already checks
+# hand-edited (see the i18n section of CLAUDE.md), and guard 1 already checks
 # them for real drift on every run — before any of this.
 CHANGED="$( { git -C "$REPO" diff --name-only "$BASE"...HEAD 2>/dev/null
               git -C "$REPO" diff --name-only HEAD 2>/dev/null
             } | grep -v '\.xcstrings$' )"
 touches() { printf '%s\n' "$CHANGED" | grep -qE "$1"; }
 
-cd "$REPO/ios" || exit 1
+cd "$REPO" || exit 1
 
 # --- 1. i18n guard 1: catalog reproducible (seconds, no Xcode) ---------------
 step "i18n - catalog is reproducible from its inputs"
 if ! bun run scripts/build-xcstrings.ts >/dev/null 2>"$RUN_DIR/xcstrings.err"; then
   fail "a catalog key has no translation"
   sed 's/^/    /' "$RUN_DIR/xcstrings.err"
-elif git -C "$REPO" diff --quiet -- ios/FinchApp/Sources/FinchShared/Resources/Localizable.xcstrings; then
+elif git -C "$REPO" diff --quiet -- FinchApp/Sources/FinchShared/Resources/Localizable.xcstrings; then
   pass "catalog matches its inputs"
 else
   fail "Localizable.xcstrings does not match a fresh build"
-  echo "    It is GENERATED. Put translations in ios/scripts/zh-manual.json, then:"
-  echo "      bun run ios/scripts/build-xcstrings.ts"
+  echo "    It is GENERATED. Put translations in scripts/zh-manual.json, then:"
+  echo "      bun run scripts/build-xcstrings.ts"
 fi
 
-# --- 1b. parity fixtures fresh (seconds, no Xcode) ---------------------------
-# The same check as the PR `guards` job: swift test below reads the COMMITTED
-# fixtures, so they must match what the web engine exports today. Needs the
-# frontend deps (`cd frontend && bun install --frozen-lockfile`).
-step "Parity fixtures match a fresh export"
-if (cd "$REPO/frontend" && bun scripts/check-fixtures.ts) >"$RUN_DIR/fixtures.log" 2>&1; then
-  pass "committed fixtures match a fresh export"
+# --- 1b. contract copy matches its manifest (seconds, no Xcode) --------------
+# The same check as the PR `guards` job: contract/ and the fixtures made by web
+# code are copied from juchengquan/finch by contract/tools/sync-ios.ts, which
+# writes contract/SYNCED.json. A local edit here fails.
+step "Contract - synced copy matches contract/SYNCED.json"
+if python3 "$REPO/scripts/check-sync.py" >"$RUN_DIR/contract.log" 2>&1; then
+  pass "$(tail -1 "$RUN_DIR/contract.log")"
 else
-  fail "parity fixtures are stale"
-  head -40 "$RUN_DIR/fixtures.log" | sed 's/^/    /'
-fi
-
-# --- 1c. contract copies generated (seconds, no Xcode) -----------------------
-# The same check as the PR `guards` job: both apps build from GENERATED copies
-# of contract/ (Schema+Generated.swift, contract.generated.ts), so editing
-# contract/schema.sql or a step without regenerating fails here. Needs the
-# frontend deps, like 1b.
-step "Contract - generated copies match contract/"
-if (cd "$REPO" && bun contract/tools/generate.ts --check) >"$RUN_DIR/contract.log" 2>&1; then
-  pass "both generated copies match contract/"
-else
-  fail "contract/ changed without regenerating"
+  fail "the shared format here does not match finch's copy"
   head -20 "$RUN_DIR/contract.log" | sed 's/^/    /'
 fi
 
@@ -308,7 +292,7 @@ fi
 # --- 3. project + simulator --------------------------------------------------
 step "Generate the Xcode project"
 # Two specs, two projects — FinchMac is deliberately NOT in FinchApp.xcodeproj
-# (see ios/project-mac.yml for why).
+# (see project-mac.yml for why).
 if xcodegen generate --spec project.yml,project-mac.yml >/dev/null 2>&1; then
   pass "FinchApp.xcodeproj + FinchMac.xcodeproj"
 else
@@ -344,7 +328,7 @@ if [ -z "$SIM" ]; then
   if ! xcrun simctl list devices | grep -q "$SIM ("; then
     step "Create this worktree's simulator"
     # A PREFERENCE LIST, not "the last match". Grepping for any iPhone and taking
-    # the tail picked iPhone-11 here — a 414pt-wide device, when ios/CLAUDE.md
+    # the tail picked iPhone-11 here — a 414pt-wide device, when CLAUDE.md
     # measures this app's layout rules at 390pt and 402pt. The row-height
     # thresholds that decide swipe-action styling are width-sensitive, so the
     # device model is a correctness input to the UI tests, not a detail.
@@ -412,7 +396,7 @@ echo "  simulator: $SIM"
 # The count is read from the sources every run: the number this comment used to
 # carry said 33 while the suite had grown past 60.
 UI_TEST_COUNT=$(grep -rhE '^[[:space:]]*func test' FinchApp/Tests/FinchAppUITests 2>/dev/null | wc -l | tr -d ' ')
-UI_PATHS='^ios/FinchApp/(Sources/(FinchAppUIKit|FinchAppSwiftUI)|Tests/FinchAppUITests)/|^ios/project\.yml$'
+UI_PATHS='^FinchApp/(Sources/(FinchAppUIKit|FinchAppSwiftUI)|Tests/FinchAppUITests)/|^project\.yml$'
 if [ "$UI" = "auto" ]; then
   if [ "$FULL" != "1" ] && touches "$UI_PATHS"; then
     UI=1
@@ -466,7 +450,7 @@ fi
 # xliff-keys.ts parsed the xliff the other branch had left there, reporting keys
 # as missing that were present. `mktemp -d` makes that collision impossible.
 step "i18n - UIKit strings are localized"
-if python3 "$REPO/ios/scripts/uikit-strings-guard.py"; then
+if python3 "$REPO/scripts/uikit-strings-guard.py"; then
   pass "no bare UIKit strings"
 else
   fail "UIKit strings bypass extraction"
@@ -481,7 +465,7 @@ if xcodebuild -exportLocalizations -project FinchApp.xcodeproj -scheme FinchApp 
      -skipPackagePluginValidation -skipMacroValidation \
      COMPILER_INDEX_STORE_ENABLE=NO >"$RUN_DIR/loc.log" 2>&1 \
    && bun run scripts/xliff-keys.ts "$LOC_DIR" > "$KEYS_FRESH" 2>>"$RUN_DIR/loc.log"; then
-  if python3 "$REPO/ios/scripts/ci-local-keydiff.py" "$KEYS_FRESH"; then
+  if python3 "$REPO/scripts/ci-local-keydiff.py" "$KEYS_FRESH"; then
     pass "key set matches"
   else
     fail "extracted-keys.json out of date"
@@ -505,7 +489,7 @@ fi
 # macOS only became parkable once FinchMac moved into its own project: while it was
 # a target in FinchApp.xcodeproj, `xcodebuild -exportLocalizations` compiled it on
 # every run whatever scheme/target you gave it, so a macOS break failed the i18n
-# step regardless. See ios/project-mac.yml.
+# step regardless. See project-mac.yml.
 if [ "${FINCH_CI_PLATFORMS:-0}" = "1" ]; then
   nongating() { fail "$1"; }
 else
@@ -515,7 +499,7 @@ fi
 # FAST builds a parked platform only when the diff can actually break it. Each is
 # a full compile for a platform nothing else in this run covers, spent to produce
 # a warning you cannot fail on — but skipping them unconditionally would undo the
-# rule in ios/CLAUDE.md: build FinchMac when you touch FinchShared or
+# rule in CLAUDE.md: build FinchMac when you touch FinchShared or
 # FinchAppSwiftUI, because a macOS-only break passes the iOS build
 # (`.topBarTrailing` does not exist on macOS).
 #
@@ -531,7 +515,7 @@ want_platform() {   # $1 = human name, $2 = path regex
 }
 
 if want_platform "FinchMac build" \
-   '^ios/(FinchApp/Sources/(FinchShared|FinchAppSwiftUI)|Shared|FinchCore)/|^ios/project-mac\.yml$'; then
+   '^(FinchApp/Sources/(FinchShared|FinchAppSwiftUI)|Shared|FinchCore)/|^project-mac\.yml$'; then
 step "Build FinchMac (macOS)"
 if xcodebuild build -project FinchMac.xcodeproj -scheme FinchMac -destination 'platform=macOS' \
      CODE_SIGNING_ALLOWED=NO -derivedDataPath "$DD" -quiet \
@@ -543,7 +527,7 @@ else
 fi
 fi
 
-if want_platform "FinchWatch build" '^ios/(FinchWatch|Shared)/|^ios/project\.yml$'; then
+if want_platform "FinchWatch build" '^(FinchWatch|Shared)/|^project\.yml$'; then
 step "Build FinchWatch (watchOS)"
 if xcodebuild build -project FinchApp.xcodeproj -scheme FinchWatch \
      -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO \
@@ -554,19 +538,6 @@ if xcodebuild build -project FinchApp.xcodeproj -scheme FinchWatch \
 else
   nongating "FinchWatch"; grep -E "error:" "$RUN_DIR/watch.log" | head -5
 fi
-fi
-
-# --- 7. frontend job (opt-in) ------------------------------------------------
-if [ "$RUN_ALL" = "1" ]; then
-  cd "$REPO/frontend" || exit 1
-  for t in typecheck lint check:naming test build; do
-    step "frontend: bun run $t"
-    if bun run "$t" >"$RUN_DIR/frontend.log" 2>&1; then
-      pass "$t"
-    else
-      fail "frontend $t"; tail -8 "$RUN_DIR/frontend.log"
-    fi
-  done
 fi
 
 # --- summary -----------------------------------------------------------------
@@ -586,9 +557,9 @@ fi
 # (Xcode's formatting, zero content change) AFTER the reproducibility guard
 # already passed. Committing that churn makes the NEXT run's guard fail — a
 # blanket `git add ios` has shipped it before. Warn while it's still cheap.
-if ! git -C "$REPO" diff --quiet -- 'ios/**/*.xcstrings' 2>/dev/null; then
+if ! git -C "$REPO" diff --quiet -- '**/*.xcstrings' 2>/dev/null; then
   printf '\033[33mNOTE: xcodebuild churned the .xcstrings catalogs during this run (formatting only).\n'
-  printf 'Discard before committing:  git checkout -- "ios/FinchApp/Sources/FinchShared/Resources/*.xcstrings"\033[0m\n'
+  printf 'Discard before committing:  git checkout -- "FinchApp/Sources/FinchShared/Resources/*.xcstrings"\033[0m\n'
 fi
 
 # Non-gating warnings are printed whether or not anything failed — a parked

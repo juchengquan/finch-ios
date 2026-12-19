@@ -27,8 +27,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const REPO = join(import.meta.dir, "..", "..");
-const SRC = join(REPO, "ios", "FinchApp", "Sources", "FinchShared");
+const REPO = join(import.meta.dir, "..");
+const SRC = join(REPO, "FinchApp", "Sources", "FinchShared");
 const OUT = join(SRC, "Resources", "Localizable.xcstrings");
 
 // ---- inputs ----------------------------------------------------------------

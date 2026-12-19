@@ -1,5 +1,5 @@
 {
-  "finch_commit": "15b1e80b87dfe6487ce63c88807f66ad2b3b164e",
+  "finch_commit": "12e2bf617e4f9478d4829eaea20f9ca6cef604de",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "2f4a853af2d134cddf8ddf759f25006f819b516923f894de7ecaacc1f60140e0",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "e698facc13a81abe7607378b280de2ddc95fd92fe21cb698c9dd41e87ac03c84",
@@ -122,6 +122,7 @@
     "contract/README.md": "68de3a9d0ee44822cb25ea2f42ada26f65d75f3eedfe849c287e23baa4d79d3c",
     "contract/baseline.sql": "41b7bca0ac61e8cd962361427b1c997dc3cbbcf10a14ed44b9c857cca09fd110",
     "contract/fixtures/canonical-json.json": "7b5a508ad00f75054fac75aa92efeaa9a9712b58eec0c1a7b34e051bdfb6f222",
+    "contract/fixtures/count-keys.json": "e3c9798e15f734f51bd66da11f508c6f7821e5f852a235b7615bb232cdae6310",
     "contract/fixtures/dump-vector.dump": "204c925e2c556785038adf53cd63ca93a69fac0a36e2b2bedf6e80bd67b0a79f",
     "contract/fixtures/dump-vector.sql": "f34655920406e87ce7e01ee16b1fbcc01e2ef33e81bbf0fc8109a198fcbda2e2",
     "contract/fixtures/eras/manifest.json": "a91776dade5a7524d5c27eec74cf5332f077c3798d134ee88ae391eeb9851c4e",

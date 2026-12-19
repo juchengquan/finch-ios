@@ -47,7 +47,9 @@ struct PurchaseGridPage: View {
                 Button(action: onSave) { Image(systemName: "checkmark") }
                     .accessibilityLabel("Save")
                     .confirmCheckmarkStyle()
-                    .disabled(alloc.problem != nil)
+                    // Both the shape check (`problem`) and full allocation: ✓ is
+                    // never live while "unaccounted" is on screen (#932).
+                    .disabled(!PurchaseFlow.canSave(alloc))
                     .accessibilityIdentifier("grid.save")
             }
         }

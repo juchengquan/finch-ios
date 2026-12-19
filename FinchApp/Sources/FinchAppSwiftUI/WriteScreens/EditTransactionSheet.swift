@@ -735,8 +735,10 @@ struct EditTransactionSheet: View {
         // with a message about splits the user never touched.
         // Page 2 owns every split now, so its cells are the only thing that can
         // fail to add up. The margin allocations are selection state — they carry
-        // no amounts at all until page 2 fills them.
-        if usesPage2, gridAlloc.problem != nil {
+        // no amounts at all until page 2 fills them. `canSave` adds full
+        // allocation to the shape check, so a grid whose cells were crossed out
+        // down to one short cell is refused too (#932).
+        if usesPage2, !PurchaseFlow.canSave(gridAlloc) {
             errorMessage = String(localized: "Splits must add up to the transaction total.")
             return
         }

@@ -104,12 +104,21 @@ enum PurchaseFlow {
     static func unallocated(_ alloc: SplitAllocation) -> Double {
         alloc.total - alloc.allocated
     }
-    /// Within half the purchase currency's smallest unit — the engine's own line
-    /// (`Currencies.halfMinorUnit`, #758): 0.005 for a two-decimal currency, as
-    /// before; ¥0.5; 0.0005 BHD. A difference smaller than that cannot be typed
-    /// in the currency, and `displayNative` would show it as nothing.
+    /// Within half the purchase currency's smallest unit — the one rule
+    /// `SplitAllocation.isFullyAllocated` owns (#932), shared with `problem` so
+    /// the unaccounted line and the Save gate cannot drift apart.
     static func isBalanced(_ alloc: SplitAllocation) -> Bool {
-        abs(unallocated(alloc)) < Currencies.halfMinorUnit(for: alloc.currency)
+        alloc.isFullyAllocated
+    }
+
+    /// Whether page 2's ✓ is live and both sheets' save path will accept the
+    /// cells: at least one funded cell, a valid shape **and** the typed total
+    /// reached. The shape check alone is not enough when the cells are crossed
+    /// out down to fewer than two — `problem` calls one row a plain purchase,
+    /// but page 2 saves its cells, and a lone cell short of the total still
+    /// shows "unaccounted" (#932). An empty allocation has nothing to save.
+    static func canSave(_ alloc: SplitAllocation) -> Bool {
+        !alloc.payload.isEmpty && alloc.problem == nil && isBalanced(alloc)
     }
 
     // MARK: - Seeding page 2

@@ -356,53 +356,56 @@ extension SplitAllocationTests {
         XCTAssertEqual(dinar.rows.map(\.amount), [1.235, 8.766])
     }
 
-    // The Save gate allows one minor unit per funded row: 0.01 per row in dollars,
-    // as before; ¥1 per row in yen; 0.001 per row in dinar.
+    // The Save gate requires the rows to reach the total to within half the
+    // purchase currency's smallest unit — the same line the grid's "unaccounted"
+    // footer uses (#932): 0.005 in dollars, ¥0.5, 0.0005 BHD.
 
-    func test_aYenSplitOffByLessThanAYenPerRowIsAccepted() {
+    func test_aYenSplitOffByLessThanHalfAYenIsAccepted() {
         // A total with a fraction of a yen (a converted figure) against whole-yen
-        // rows. Was refused against the old flat 0.01-per-row.
+        // rows. Nobody can type the difference, and nothing shows it.
         var a = SplitAllocation(total: 1000.4, currency: "JPY")
         a.tick("a"); a.tick("b")
         a.setAmount("a", 500); a.setAmount("b", 500)
         XCTAssertNil(a.problem)
     }
 
-    func test_aYenSplitOffByMoreThanAYenPerRowIsRefused() {
+    func test_aYenSplitOffByAYenIsRefused() {
         var a = SplitAllocation(total: 1000, currency: "JPY")
         a.tick("a"); a.tick("b")
-        a.setAmount("a", 500); a.setAmount("b", 503)
+        a.setAmount("a", 500); a.setAmount("b", 501)
         XCTAssertEqual(a.problem, .sumMismatch)
     }
 
-    func test_aDinarSplitOffByMoreThanAFilsPerRowIsRefused() {
+    func test_aDinarSplitOffByAFilsIsRefused() {
         // Was accepted: the old flat 0.01 per row let 20 fils through on two rows,
         // and the rows were rounded to 5.00 anyway.
         var a = SplitAllocation(total: 10, currency: "BHD")
         a.tick("a"); a.tick("b")
-        a.setAmount("a", 5); a.setAmount("b", 5.003)
+        a.setAmount("a", 5); a.setAmount("b", 5.001)
         XCTAssertEqual(a.problem, .sumMismatch)
     }
 
-    func test_aDinarSplitWithinAFilsPerRowIsAccepted() {
-        // The same slack a dollar split has always had (a cent per row), one
-        // currency over.
-        var a = SplitAllocation(total: 10, currency: "BHD")
+    func test_aDinarSplitOffByLessThanHalfAFilsIsAccepted() {
+        // A total carrying a fraction of a fils (a converted figure) against
+        // fils rows.
+        var a = SplitAllocation(total: 10.0004, currency: "BHD")
         a.tick("a"); a.tick("b")
-        a.setAmount("a", 5); a.setAmount("b", 5.001)
+        a.setAmount("a", 5); a.setAmount("b", 5)
         XCTAssertNil(a.problem)
     }
 
-    func test_aDollarSplitKeepsItsCentPerRow() {
-        var within = SplitAllocation(total: 100, currency: "USD")
-        within.tick("a"); within.tick("b")
-        within.setAmount("a", 50); within.setAmount("b", 50.01)
-        XCTAssertNil(within.problem, "a cent on two rows, accepted as before")
+    func test_aDollarSplitOffByACentIsRefused() {
+        var a = SplitAllocation(total: 100, currency: "USD")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 50); a.setAmount("b", 50.01)
+        XCTAssertEqual(a.problem, .sumMismatch, "a cent off is no longer accepted")
+    }
 
-        var beyond = SplitAllocation(total: 100, currency: "USD")
-        beyond.tick("a"); beyond.tick("b")
-        beyond.setAmount("a", 50); beyond.setAmount("b", 50.03)
-        XCTAssertEqual(beyond.problem, .sumMismatch, "three cents on two rows, refused as before")
+    func test_aDollarSplitOffByLessThanHalfACentIsAccepted() {
+        var a = SplitAllocation(total: 100.004, currency: "USD")
+        a.tick("a"); a.tick("b")
+        a.setAmount("a", 50); a.setAmount("b", 50)
+        XCTAssertNil(a.problem)
     }
 
     func test_anUnknownCurrencyBehavesLikeADollar() {
@@ -411,15 +414,13 @@ extension SplitAllocationTests {
         XCTAssertEqual(a.rows.map(\.amount), [33.33, 33.33, 33.34], "ISO's default is two decimals")
     }
 
-    /// Pins the dollar allowance at a cent per row (0.03 on three rows), not the
-    /// engine's half cent (0.015): two cents over on three rows is accepted, as
-    /// it always was. The difference is 0.01999999999999602, inside either
-    /// rounding of "two cents".
-    func test_aDollarSplitIsAllowedACentPerRow_notHalfACent() {
+    /// The per-row slack is gone: a cent over on three rows used to be accepted
+    /// (0.01 × 3), and is refused now.
+    func test_aThreeRowDollarSplitOffByACentIsRefused() {
         var a = SplitAllocation(total: 100, currency: "USD")
         a.tick("a"); a.tick("b"); a.tick("c")
-        a.setAmount("a", 33.33); a.setAmount("b", 33.33); a.setAmount("c", 33.36)
-        XCTAssertEqual(a.allocated - a.total, 0.02, accuracy: 0.0001)
-        XCTAssertNil(a.problem)
+        a.setAmount("a", 33.33); a.setAmount("b", 33.33); a.setAmount("c", 33.35)
+        XCTAssertEqual(a.allocated - a.total, 0.01, accuracy: 0.0001)
+        XCTAssertEqual(a.problem, .sumMismatch)
     }
 }

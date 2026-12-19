@@ -24,9 +24,10 @@ struct SplitAllocation: Equatable {
     private(set) var rows: [Row] = []
     private(set) var total: Double
     /// The currency the rows are typed in — the one the split page shows. Rows
-    /// round to its minor units (ISO 4217: whole yen, cents, fils) and `problem`
-    /// allows one of its minor units per row. `""` (not known yet) takes ISO's
-    /// default of two decimals, which is what every split used before #927.
+    /// round to its minor units (ISO 4217: whole yen, cents, fils) and the save
+    /// gate requires them to reach the total to within half one of its minor
+    /// units. `""` (not known yet) takes ISO's default of two decimals, which is
+    /// what every split used before #927.
     private(set) var currency: String
 
     init(total: Double, currency: String = "") {
@@ -44,10 +45,16 @@ struct SplitAllocation: Equatable {
     }
 
     /// A value pins the row (the user typed it); `nil` unpins it so it floats again.
+    ///
+    /// Rows are positive magnitudes — `merging`, `cells`, `payload` and the
+    /// field display all take `abs`. A minus sign that reaches the field (paste,
+    /// a hardware keyboard) is dropped here too: kept signed, it could make the
+    /// rows sum to the total while the saved cells (written as magnitudes) added
+    /// up to more (#932).
     mutating func setAmount(_ id: String, _ amount: Double?) {
         guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
         if let amount {
-            rows[i].amount = rounded(amount)
+            rows[i].amount = rounded(abs(amount))
             rows[i].pinned = true
         } else {
             rows[i].pinned = false
@@ -102,25 +109,32 @@ struct SplitAllocation: Equatable {
 
     private var funded: [Row] { rows.filter { $0.amount > 0 } }
 
+    /// Whether the rows reach the total to within half this currency's smallest
+    /// unit — the engine's own line (`Currencies.halfMinorUnit`, #758): 0.005
+    /// for a two-decimal currency, ¥0.5, 0.0005 BHD. A difference smaller than
+    /// that cannot be typed in the currency, and `displayNative` would show it
+    /// as nothing.
+    ///
+    /// **One rule, two readers.** `problem` refuses Save on it and
+    /// `PurchaseFlow.isBalanced` puts "N unaccounted" on the grid when it is
+    /// false, so ✓ can never be enabled while the red line is showing (#932).
+    var isFullyAllocated: Bool {
+        abs(total - allocated) < Currencies.halfMinorUnit(for: currency)
+    }
+
     var problem: Problem? {
         // Fewer than two ticked is not a split at all — it is a plain single-category
         // transaction, which is legal and is all the engine will accept below two.
         guard rows.count >= 2 else { return nil }
         guard total > 0 else { return .needsAmount }
         guard funded.count >= 2 else { return .needsTwo }
-        let sum = funded.reduce(0) { $0 + $1.amount }
-        // One of the currency's minor units per funded row: 0.01 per row for a
-        // two-decimal currency (the split editor's tolerance, unchanged), ¥1 per
-        // row in yen, 0.001 per row in dinar. Built as 2 × halfMinorUnit so a
-        // two-decimal currency gets exactly 0.01.
-        //
         // **This is the only check that the rows add up to the total.** Both
         // sheets save through `.saveTransaction` with cells only — its input has
-        // no total to compare against — so a split inside this allowance is
-        // SAVED AS THE ROWS' SUM, not the amount typed on page 1: 50 + 50.01
-        // against a $100 total saves a $100.01 purchase.
-        let perRow = 2 * Currencies.halfMinorUnit(for: currency)
-        guard abs(sum - total) <= perRow * Double(funded.count) else { return .sumMismatch }
+        // no total to compare against — so a split that did not reach the typed
+        // total would be SAVED AS THE ROWS' SUM: 50 + 50.01 against a $100 total
+        // would save a $100.01 purchase. No per-row slack: Save waits until the
+        // split adds up to within half the currency's smallest unit (#932).
+        guard isFullyAllocated else { return .sumMismatch }
         return nil
     }
 

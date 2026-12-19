@@ -51,16 +51,13 @@ final class ContractDumpTests: XCTestCase {
         }
     }
 
-    /// The re-derive is the same SQL, in the same order, on both engines: the web's
-    /// `REDERIVE_SQL` list is read out of its source and compared statement by statement.
+    /// The re-derive is the same SQL, in the same order, on both engines:
+    /// `contract/fixtures/rederive-sql.json` is the web's `REDERIVE_SQL`
+    /// (written by finch's frontend/scripts/write-contract-fixtures.ts), compared
+    /// statement by statement. A file, not the web's source, so this runs here
+    /// without the web tree.
     func testTheRederiveSQLIsTheWebs() throws {
-        let web = try String(contentsOf: ContractFixtures.repo.appendingPathComponent("frontend/lib/db/core/contract-dump.ts"),
-                             encoding: .utf8)
-        let start = try XCTUnwrap(web.range(of: "export const REDERIVE_SQL: readonly string[] = ["))
-        let end = try XCTUnwrap(web.range(of: "];", range: start.upperBound..<web.endIndex))
-        let statements = web[start.upperBound..<end.lowerBound]
-            .split(separator: "`", omittingEmptySubsequences: false)
-            .enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        let statements = try XCTUnwrap(ContractFixtures.json("fixtures/rederive-sql.json") as? [String])
         XCTAssertEqual(statements.map(ContractSQL.normalise), ContractDump.rederiveSQL.map(ContractSQL.normalise))
     }
 }

@@ -1,5 +1,5 @@
 {
-  "finch_commit": "24634024a5a5d8042648586485fdcf3e6a765d76",
+  "finch_commit": "b1baa1595e7868bc4c19c5699b732b2e92093605",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "2f4a853af2d134cddf8ddf759f25006f819b516923f894de7ecaacc1f60140e0",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "e698facc13a81abe7607378b280de2ddc95fd92fe21cb698c9dd41e87ac03c84",
@@ -191,6 +191,7 @@
     "contract/fixtures/lowered/visit.after.dump": "39078e3b2ee238e24e26d0342875b2a15c5fdb7c845cd8a8e755ab18e1bbd1ed",
     "contract/fixtures/lowered/visit.sql": "b5e56180b9c25afec154bca8a318802b6cc1bc47ce06bc0dc70a5456ebb3e1fc",
     "contract/fixtures/overwrite-examples.json": "c7da57b0cd9e523a7b57310a13dcd927ea3bddeba03b80de9e27654dd5a701a3",
+    "contract/fixtures/rederive-sql.json": "5b500b7344ff39e8e7457ecb68cfabcd278c34c414a1bca754b5ac5ab130fce7",
     "contract/fixtures/sql-columns.json": "1726cdff01d81ddfe05403f8732309e5ad6639b70f0b4071341160dcf74cd294",
     "contract/fixtures/sql-normalise.json": "eedc39f2360f27ce86e566030b110fc7d6eb670cc1fac1098456e807ecfb360e",
     "contract/known-extras.json": "2742b49ec132b35fea45b81f023576ae2fb6bad9087583bd8feb73da8f6e6d2d",

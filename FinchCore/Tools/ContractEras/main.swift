@@ -22,9 +22,10 @@ import Foundation
 import FinchCore
 import GRDB
 
+// The tool sits at FinchCore/Tools/ContractEras/, four levels below the repository root.
 let repo = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
 let erasDir = repo.appendingPathComponent("contract/fixtures/eras")
 let check = CommandLine.arguments.contains("--check")
 

@@ -3,11 +3,12 @@ import GRDB
 @testable import FinchCore
 
 /// The repo's `contract/` folder, read through `#filePath` (design §8.1): SwiftPM can't take
-/// resources from outside the package root.
+/// resources from outside the package root. The test file sits at
+/// FinchCore/Tests/FinchCoreTests/, four levels below the repository root.
 enum ContractFixtures {
     static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
     static let contract = repo.appendingPathComponent("contract")
     static let eras = contract.appendingPathComponent("fixtures/eras")
 

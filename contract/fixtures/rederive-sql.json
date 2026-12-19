@@ -1,0 +1,7 @@
+[
+  "UPDATE accounts SET current_balance = ROUND(COALESCE((\n     SELECT SUM(p.amount) FROM postings p JOIN entries e ON e.id = p.entry_id\n      WHERE p.account_id = accounts.id AND e.status = 'confirmed'), 0), CASE WHEN accounts.currency IN ('BHD','IQD','JOD','KWD','LYD','OMR','TND') THEN 3 ELSE 2 END)",
+  "DELETE FROM entries_fts",
+  "INSERT INTO entries_fts (id, description, notes)\n     SELECT id, COALESCE(description, ''), COALESCE(notes, '') FROM entries",
+  "UPDATE entries SET pending_kind = NULL WHERE status <> 'pending' AND pending_kind IS NOT NULL",
+  "UPDATE entries SET pending_kind = CASE WHEN date > ? THEN 'upcoming' ELSE 'due' END\n    WHERE status = 'pending' AND pending_kind IS NULL"
+]

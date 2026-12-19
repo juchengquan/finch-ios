@@ -1,5 +1,33 @@
+# macOS
+.DS_Store
+
+# Scratch screenshots at the repo root (real image assets live under subdirs)
+/*.png
+/*.jpg
+
+# Logs
+logs
+*.log
+
+# Swift / SwiftPM / Xcode
 .build/
 .swiftpm/
 *.xcodeproj/
 DerivedData/
 build/
+*.xcresult/
+.xcodegen/
+
+# Python bytecode from scripts/ helpers
+__pycache__/
+*.pyc
+
+# Local agent / tooling workspaces (per-user, never committed) — except the
+# project skills, which ARE committed:
+#   .worktrees/  — git worktrees created via `git worktree add .worktrees/...`
+#   .claude/     — Claude Code settings + its managed worktrees dir
+#   .superpowers/ — agent scratch: brainstorm mockups, per-run task briefs/reports
+.worktrees/
+.claude/*
+!.claude/skills/
+.superpowers/

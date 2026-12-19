@@ -1,0 +1,274 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # Skip CI for docs-only pushes. A mixed commit that also touches code still
+    # runs: paths-ignore only skips when ALL changed files match.
+    paths-ignore:
+      - "**/*.md"
+      - "plans/**"
+  pull_request:
+    # NO paths-ignore here: the workflow must always trigger so the required
+    # check can report. Docs-only PRs are made cheap by the `changes` job.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Cheap gate: did this change touch anything other than docs?
+  changes:
+    name: Detect non-docs changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base='${{ github.event.pull_request.base.sha }}'
+          head='${{ github.event.pull_request.head.sha }}'
+          changed="$(git diff --name-only "$base...$head")"
+          echo "changed files:"; echo "$changed"
+          noncode="$(printf '%s\n' "$changed" | grep -vE '(\.md$|^plans/)' || true)"
+          if [ -n "$noncode" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The cheap checks that need no Xcode. Pull requests run only this (plus the
+  # aggregate below).
+  guards:
+    name: Guards (contract sync + i18n catalog + UIKit strings)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.11"
+
+      # contract/ and the generated schema are finch's. The manifest records
+      # each file's hash; a local edit (or a half-done sync) fails here.
+      - name: Contract sync matches contract/SYNCED.json
+        run: python3 scripts/check-sync.py
+
+      # UIKit takes plain String, so a user-facing literal there is never
+      # extracted and ships English in every language.
+      - name: i18n - UIKit strings are localized
+        run: python3 scripts/uikit-strings-guard.py
+
+      # Localizable.xcstrings is GENERATED from extracted-keys.json +
+      # zh-manual.json. Rebuild and fail if the committed file differs.
+      - name: i18n - catalog is reproducible from its inputs
+        run: |
+          bun run scripts/build-xcstrings.ts
+          if ! git diff --quiet -- FinchApp/Sources/FinchShared/Resources/Localizable.xcstrings; then
+            git diff --stat -- FinchApp/Sources/FinchShared/Resources/Localizable.xcstrings
+            echo "::error file=FinchApp/Sources/FinchShared/Resources/Localizable.xcstrings::Localizable.xcstrings does not match a fresh build. It is GENERATED: put translations in scripts/zh-manual.json, then run: bun run scripts/build-xcstrings.ts"
+            exit 1
+          fi
+
+  # The full Apple-platform suite - POST-MERGE ONLY (plus workflow_dispatch).
+  # Hosted macOS runners queue for minutes to hours, so gating PRs on this
+  # would stall every change; scripts/ci-local.sh is the pre-merge gate.
+  ios:
+    name: iOS full suite (build · tests · UI tests · macOS · watchOS)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Date each source file by its last commit, so a warm build cache
+      # actually reuses unchanged objects.
+      - name: Restore source mtimes (enables incremental build caching)
+        run: |
+          curl -fsSL -o /tmp/git-restore-mtime \
+            https://raw.githubusercontent.com/MestreLion/git-tools/b5822d297b3ca4a3b6574e78327a464790b14937/git-restore-mtime
+          python3 /tmp/git-restore-mtime .
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.11"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+      - name: Cache SwiftPM build (swift test)
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: FinchCore unit tests + ParityTests (swift test)
+        run: swift test
+
+      # The era harness reads COMMITTED iOS post-frozen era databases (only
+      # Swift can make them), so the ubuntu PR checks can't. Regenerate each
+      # and compare dumps.
+      - name: Contract - iOS post-frozen era databases are current
+        run: swift run contract-eras --check
+
+      - name: Generate the Xcode projects
+        run: xcodegen generate --spec project.yml,project-mac.yml
+
+      - name: Pick an available iPhone simulator
+        id: sim
+        run: |
+          NAME=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9][0-9A-Za-z ]*' | head -1 | xargs)
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
+
+      # Parsed from JSON rather than grepped: iPad names contain parentheses.
+      - name: Pick an available iPad simulator
+        id: ipad
+        run: |
+          NAME=$(xcrun simctl list devices available \
+            | sed -E 's/^[[:space:]]+//; s/ \([0-9A-F-]{36}\).*$//' \
+            | grep '^iPad' | head -1)
+          if [ -z "$NAME" ]; then
+            echo "::error::No iPad simulator available on this runner - the regular-width tests cannot run."
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using iPad simulator: $NAME"
+
+      - name: Cache Xcode SwiftPM checkouts
+        uses: actions/cache@v4
+        with:
+          path: /tmp/dd/SourcePackages
+          key: xcspm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            xcspm-${{ runner.os }}-
+
+      - name: Cache Xcode DerivedData (incremental compile)
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/dd/Build/Intermediates.noindex
+            /tmp/dd/ModuleCache.noindex
+          key: dd-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            dd-${{ runner.os }}-
+
+      # -retry-tests-on-failure re-runs only failed tests; XCUITest flakes at
+      # roughly 1 run in 12, and relaunching the runner is what makes a retry
+      # meaningful. Read the result bundle before assuming noise.
+      - name: Build + test FinchApp
+        run: |
+          xcodebuild test -project FinchApp.xcodeproj -scheme FinchApp \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath /tmp/dd \
+            -retry-tests-on-failure -test-iterations 3 \
+            -test-repetition-relaunch-enabled YES \
+            -skipPackagePluginValidation -skipMacroValidation \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      # The split-shell tests skip below width 700, so they only really run on
+      # an iPad. test-without-building reuses /tmp/dd.
+      - name: Test the split shell on an iPad (regular width)
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
+            -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
+            -derivedDataPath /tmp/dd \
+            -only-testing:FinchAppUITests/SplitMechanicsUITests \
+            -only-testing:FinchAppUITests/SplitSelectionUITests \
+            -only-testing:FinchAppUITests/SplitSelectionHostedUITests \
+            -retry-tests-on-failure -test-iterations 3 \
+            -test-repetition-relaunch-enabled YES \
+            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/ipad-tests.log
+          if ! grep -qE "Test Case .* passed \(" /tmp/ipad-tests.log; then
+            echo "::error::No iPad test actually ran - every case skipped. This step is not providing coverage."
+            exit 1
+          fi
+
+      # i18n guard 2 - needs a compile. A new UI string missing from
+      # extracted-keys.json is absent from the catalog and renders English.
+      - name: i18n - extracted keys are current
+        run: |
+          LOC_DIR="$(mktemp -d)"
+          xcodebuild -exportLocalizations -project FinchApp.xcodeproj -scheme FinchApp \
+            -localizationPath "$LOC_DIR" -exportLanguage zh-Hans \
+            -derivedDataPath /tmp/dd -quiet \
+            -skipPackagePluginValidation -skipMacroValidation \
+            COMPILER_INDEX_STORE_ENABLE=NO
+          bun run scripts/xliff-keys.ts "$LOC_DIR" > "$LOC_DIR/keys-fresh.json"
+          python3 - "$LOC_DIR/keys-fresh.json" <<'PYEOF'
+          import json, sys
+          fresh = set(json.load(open(sys.argv[1])))
+          committed = set(json.load(open("scripts/extracted-keys.json")))
+          missing = sorted(fresh - committed)
+          stale   = sorted(committed - fresh)
+          if not missing and not stale:
+              sys.exit(0)
+          for k in missing:
+              print(f"  + {k!r}  (in the app, NOT in the catalog -> renders English)")
+          for k in stale:
+              print(f"  - {k!r}  (in the catalog, no longer in the app)")
+          print("::error file=scripts/extracted-keys.json::extracted-keys.json is out of date "
+                "with the app's strings. Re-run the pipeline in the header of "
+                "scripts/build-xcstrings.ts, then commit extracted-keys.json AND the rebuilt catalog.")
+          sys.exit(1)
+          PYEOF
+
+      # macOS-only breaks the iOS build cannot catch. Build-only, unsigned.
+      - name: Build FinchMac (macOS)
+        run: |
+          xcodebuild build -project FinchMac.xcodeproj -scheme FinchMac \
+            -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath /tmp/dd-mac \
+            -skipPackagePluginValidation -skipMacroValidation -quiet \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      # Compile the watch app + complication extension. Build-only.
+      - name: Build FinchWatch (watchOS)
+        run: |
+          xcodebuild build -project FinchApp.xcodeproj -scheme FinchWatch \
+            -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath /tmp/dd \
+            -skipPackagePluginValidation -skipMacroValidation -quiet \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+  # The REQUIRED status check. Its name is a branch-protection contract string:
+  # it must always run and always report, hence `if: always()` on a cheap
+  # ubuntu runner. On a PR it passes iff `guards` succeeded (or was skipped for
+  # a docs-only PR); `ios` is always skipped on PRs.
+  ios-required:
+    name: Apple build check
+    needs: [changes, guards, ios]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aggregate
+        run: |
+          echo "changes: ${{ needs.changes.result }}  guards: ${{ needs.guards.result }}  ios: ${{ needs.ios.result }}"
+          if [ "${{ needs.changes.result }}" = "failure" ] || [ "${{ needs.guards.result }}" = "failure" ] || [ "${{ needs.ios.result }}" = "failure" ]; then
+            exit 1
+          fi

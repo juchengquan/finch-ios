@@ -152,11 +152,6 @@ targets:
       - path: FinchApp/Tests/FinchAppTests/Fixtures
         type: folder
         buildPhase: resources
-      # Ledgers made by an older finch (frontend/scripts/make-era-fixture.ts),
-      # shared with FinchCoreTests rather than copied.
-      - path: FinchCore/Tests/FinchCoreTests/Eras
-        type: folder
-        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -185,15 +180,6 @@ targets:
     platform: iOS
     sources:
       - path: FinchCore/Tests/FinchCoreTests
-        excludes: ["Eras", "VersionProbe"]
-      - path: FinchCore/Tests/FinchCoreTests/Eras
-        type: folder
-        buildPhase: resources
-      # The version-probe fixtures (frontend/scripts/make-probe-fixtures.ts), as
-      # one folder, so VersionProbeTests finds them where SwiftPM puts them.
-      - path: FinchCore/Tests/FinchCoreTests/VersionProbe
-        type: folder
-        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

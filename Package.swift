@@ -26,14 +26,7 @@ let package = Package(
         .testTarget(
             name: "FinchCoreTests",
             dependencies: ["FinchCore"],
-            path: "FinchCore/Tests/FinchCoreTests",
-            // Ledgers made by an older finch, from that era's own code
-            // (frontend/scripts/make-era-fixture.ts), and the version-probe
-            // fixtures, shared with the web (frontend/scripts/make-probe-fixtures.ts)
-            // and checked against the same expected.json. Neither is exporter output,
-            // so neither lives under ParityTests/Fixtures, whose files must match a
-            // fresh export.
-            resources: [.copy("Eras"), .copy("VersionProbe")]
+            path: "FinchCore/Tests/FinchCoreTests"
         ),
         // `swift run contract-eras [--check]`: writes the committed iOS post-frozen era
         // databases under contract/fixtures/eras/ (macOS only; see its main.swift);

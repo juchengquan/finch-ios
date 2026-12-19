@@ -29,15 +29,10 @@ final class WebEraPerLedgerMerchantsTests: XCTestCase {
 
     /// A scratch copy of the era file: the committed one is never opened in place.
     private func eraCopy() throws -> URL {
-        // SwiftPM bundles `Eras` as a resource of this target; the iOS Xcode target
-        // (project.yml) as a folder reference in its own bundle.
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle(for: Self.self)
-        #endif
-        let src = try XCTUnwrap(bundle.url(
-            forResource: "web-2026-06-14-per-ledger-merchants", withExtension: "sqlite3", subdirectory: "Eras"))
+        // A 2026-06-14-era ledger made by that era's own code
+        // (finch's frontend/scripts/make-era-fixture.ts), under contract/fixtures.
+        let src = ContractFixtures.repo
+            .appendingPathComponent("contract/fixtures/web-era/web-2026-06-14-per-ledger-merchants.sqlite3")
         let dst = dir.appendingPathComponent("era.sqlite3")
         try FileManager.default.copyItem(at: src, to: dst)
         return dst

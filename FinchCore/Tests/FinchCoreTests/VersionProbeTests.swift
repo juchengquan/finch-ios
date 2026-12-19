@@ -25,14 +25,9 @@ final class VersionProbeTests: XCTestCase {
 
     private static var fixtures: URL {
         get throws {
-            // SwiftPM bundles `VersionProbe` as a resource of this target; the iOS
-            // Xcode target (project.yml) as a folder reference in its own bundle.
-            #if SWIFT_PACKAGE
-            let bundle = Bundle.module
-            #else
-            let bundle = Bundle(for: VersionProbeTests.self)
-            #endif
-            return try XCTUnwrap(bundle.url(forResource: "VersionProbe", withExtension: nil))
+            // contract/fixtures/version-probe, through the repository root: SwiftPM
+            // can't take resources from outside the package root (design §8.1).
+            ContractFixtures.repo.appendingPathComponent("contract/fixtures/version-probe")
         }
     }
 

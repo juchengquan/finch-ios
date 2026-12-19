@@ -30,8 +30,6 @@ const SOURCES: { from: string; to: string }[] = [
     to: 'FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift' },
   { from: 'ios/FinchCore/Tests/ParityTests/Fixtures', to: 'FinchCore/Tests/ParityTests/Fixtures' },
   { from: 'ios/FinchApp/Tests/FinchAppTests/Fixtures/roundtrip', to: 'FinchApp/Tests/FinchAppTests/Fixtures/roundtrip' },
-  { from: 'ios/FinchCore/Tests/FinchCoreTests/VersionProbe', to: 'FinchCore/Tests/FinchCoreTests/VersionProbe' },
-  { from: 'ios/FinchCore/Tests/FinchCoreTests/Eras', to: 'FinchCore/Tests/FinchCoreTests/Eras' },
 ];
 
 const MANIFEST = 'contract/SYNCED.json';

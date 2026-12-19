@@ -1,0 +1,156 @@
+{
+  "comment": "The overwrite warning's examples (plans/2026-12-15-contract-and-versions-design.md §7.4, A–K, I′ and the 400 round trips), as scripts both apps run with their own timeline code and must give the same verdicts. A file is a ledger's db_metadata row. Ops: new (a fresh ledger), existing (a ledger from before the timeline step: the step itself runs on it), edit (n user changes), export (a pack of the file as it is), legacyPack (a pack from before the timeline step: its staged copy ran the step), import (the verdict must be `expect`: \"ok\", \"warn\" with no count, or the count; then the import is done, as if confirmed), visit (an older build opened the file, and finch's return ended the timeline), lineageEntries (how many timelines the file's lineage holds), repeat.",
+  "examples": [
+    { "name": "A", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "desk", "n": 5 },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": "ok" }
+    ] },
+    { "name": "B", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "desk", "n": 5 },
+      { "op": "edit", "file": "phone", "n": 3 },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": 3 }
+    ] },
+    { "name": "C", "ops": [
+      { "op": "new", "file": "phone" },
+      { "op": "edit", "file": "phone", "n": 1 },
+      { "op": "export", "file": "phone", "pack": "automatic" },
+      { "op": "edit", "file": "phone", "n": 3 },
+      { "op": "import", "pack": "automatic", "file": "phone", "expect": 3 }
+    ] },
+    { "name": "D", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "phone", "n": 3 },
+      { "op": "edit", "file": "desk", "n": 3 },
+      { "op": "export", "file": "phone", "pack": "automatic" },
+      { "op": "import", "pack": "automatic", "file": "desk", "expect": 3 }
+    ] },
+    { "name": "E", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "other" },
+      { "op": "edit", "file": "phone", "n": 2 },
+      { "op": "edit", "file": "other", "n": 9 },
+      { "op": "export", "file": "other", "pack": "O" },
+      { "op": "import", "pack": "O", "file": "phone", "expect": 2 }
+    ] },
+    { "name": "F", "ops": [
+      { "op": "new", "file": "fresh" }, { "op": "new", "file": "other" },
+      { "op": "edit", "file": "other", "n": 4 },
+      { "op": "export", "file": "other", "pack": "O" },
+      { "op": "import", "pack": "O", "file": "fresh", "expect": "ok" }
+    ] },
+    { "name": "G", "ops": [
+      { "op": "existing", "file": "phone" }, { "op": "existing", "file": "desk" },
+      { "op": "edit", "file": "phone", "n": 3 },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "warn" },
+      { "op": "edit", "file": "desk", "n": 2 },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": "warn" },
+      { "op": "repeat", "times": 5, "ops": [
+        { "op": "edit", "file": "phone", "n": 3 },
+        { "op": "export", "file": "phone", "pack": "X" },
+        { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+        { "op": "edit", "file": "desk", "n": 2 },
+        { "op": "export", "file": "desk", "pack": "Y" },
+        { "op": "import", "pack": "Y", "file": "phone", "expect": "ok" }
+      ] }
+    ] },
+    { "name": "G′", "ops": [
+      { "op": "existing", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "edit", "file": "phone", "n": 4 },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "desk", "n": 1 },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": "warn" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": "ok" }
+    ] },
+    { "name": "H", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "edit", "file": "phone", "n": 7 },
+      { "op": "export", "file": "phone", "pack": "X" },
+      { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "phone", "n": 3 },
+      { "op": "export", "file": "phone", "pack": "automatic" },
+      { "op": "import", "pack": "automatic", "file": "desk", "expect": "ok" }
+    ] },
+    { "name": "I", "ops": [
+      { "op": "new", "file": "desk" }, { "op": "new", "file": "phone" },
+      { "op": "edit", "file": "desk", "n": 6 },
+      { "op": "export", "file": "desk", "pack": "V" },
+      { "op": "import", "pack": "V", "file": "phone", "expect": "ok" },
+      { "op": "edit", "file": "phone", "n": 4 },
+      { "op": "export", "file": "phone", "pack": "automatic" },
+      { "op": "import", "pack": "automatic", "file": "desk", "expect": "ok" },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": "ok" }
+    ] },
+    { "name": "I′", "ops": [
+      { "op": "new", "file": "desk" }, { "op": "new", "file": "phone" },
+      { "op": "edit", "file": "desk", "n": 6 },
+      { "op": "export", "file": "desk", "pack": "V" },
+      { "op": "import", "pack": "V", "file": "phone", "expect": "ok" },
+      { "op": "edit", "file": "phone", "n": 4 },
+      { "op": "export", "file": "phone", "pack": "automatic" },
+      { "op": "import", "pack": "automatic", "file": "desk", "expect": "ok" },
+      { "op": "export", "file": "desk", "pack": "Y" },
+      { "op": "edit", "file": "phone", "n": 2 },
+      { "op": "import", "pack": "Y", "file": "phone", "expect": 2 }
+    ] },
+    { "name": "J1", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "edit", "file": "phone", "n": 5 },
+      { "op": "export", "file": "phone", "pack": "pre-visit" },
+      { "op": "import", "pack": "pre-visit", "file": "desk", "expect": "ok" },
+      { "op": "visit", "file": "phone" },
+      { "op": "import", "pack": "pre-visit", "file": "phone", "expect": "warn" }
+    ] },
+    { "name": "J2–J4", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "edit", "file": "phone", "n": 5 },
+      { "op": "export", "file": "phone", "pack": "pre-visit" },
+      { "op": "import", "pack": "pre-visit", "file": "desk", "expect": "ok" },
+      { "op": "visit", "file": "phone" },
+      { "op": "export", "file": "phone", "pack": "post-visit" },
+      { "op": "import", "pack": "post-visit", "file": "desk", "expect": "ok" },
+      { "op": "edit", "file": "desk", "n": 2 },
+      { "op": "export", "file": "desk", "pack": "W" },
+      { "op": "import", "pack": "W", "file": "phone", "expect": "ok" },
+      { "op": "repeat", "times": 5, "ops": [
+        { "op": "edit", "file": "phone", "n": 1 },
+        { "op": "export", "file": "phone", "pack": "Q" },
+        { "op": "import", "pack": "Q", "file": "desk", "expect": "ok" },
+        { "op": "edit", "file": "desk", "n": 1 },
+        { "op": "export", "file": "desk", "pack": "R" },
+        { "op": "import", "pack": "R", "file": "phone", "expect": "ok" }
+      ] }
+    ] },
+    { "name": "K", "ops": [
+      { "op": "new", "file": "phone" },
+      { "op": "edit", "file": "phone", "n": 2 },
+      { "op": "legacyPack", "pack": "P" },
+      { "op": "import", "pack": "P", "file": "phone", "expect": 2 }
+    ] },
+    { "name": "400 round trips", "ops": [
+      { "op": "new", "file": "phone" }, { "op": "new", "file": "desk" },
+      { "op": "repeat", "times": 400, "ops": [
+        { "op": "edit", "file": "phone", "n": 1 },
+        { "op": "export", "file": "phone", "pack": "X" },
+        { "op": "import", "pack": "X", "file": "desk", "expect": "ok" },
+        { "op": "edit", "file": "desk", "n": 1 },
+        { "op": "export", "file": "desk", "pack": "Y" },
+        { "op": "import", "pack": "Y", "file": "phone", "expect": "ok" }
+      ] },
+      { "op": "lineageEntries", "file": "phone", "n": 800 }
+    ] }
+  ]
+}

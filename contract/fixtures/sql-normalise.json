@@ -1,0 +1,13 @@
+{
+  "comment": "How the contract normalises SQL text before comparing it (plans/2026-12-15-contract-and-versions-design.md §6.4, §6.5). Both apps run every case: `normalised` is the result of normalising `sql`, and `checks` the CHECK clauses found in it.",
+  "cases": [
+    { "sql": "CREATE INDEX IF NOT EXISTS idx_a ON t (a)  WHERE a IS NOT NULL", "normalised": "CREATE INDEX idx_a ON t(a)WHERE a IS NOT NULL", "checks": [] },
+    { "sql": "CREATE INDEX i on \"u\"(a)", "normalised": "CREATE INDEX i on u(a)", "checks": [] },
+    { "sql": "CREATE TABLE \"my table\" (\"a b\" TEXT)", "normalised": "CREATE TABLE \"my table\"(\"a b\" TEXT)", "checks": [] },
+    { "sql": "CREATE TABLE t (\n  -- CHECK(kind IN ('x')) in a comment never matches\n  kind TEXT NOT NULL CHECK(kind IN ('a', 'b')), /* block CHECK (no) */\n  s TEXT CHECK (s IN ('it''s','(x)')),\n  CHECK (a IS NOT NULL OR b IS NOT NULL)\n)", "normalised": "CREATE TABLE t(kind TEXT NOT NULL CHECK(kind IN('a','b')),s TEXT CHECK(s IN('it''s','(x)')),CHECK(a IS NOT NULL OR b IS NOT NULL))", "checks": ["CHECK(kind IN('a','b'))", "CHECK(s IN('it''s','(x)'))", "CHECK(a IS NOT NULL OR b IS NOT NULL)"] },
+    { "sql": "create trigger if not exists tr after insert on t begin\n  select raise(abort, 'a  --  b');  -- trailing\nend", "normalised": "create trigger tr after insert on t begin select raise(abort,'a  --  b');end", "checks": [] },
+    { "sql": "CREATE TABLE x (recheck INTEGER, unchecked TEXT CHECK(unchecked <> 'CHECK(no)'))", "normalised": "CREATE TABLE x(recheck INTEGER,unchecked TEXT CHECK(unchecked <> 'CHECK(no)'))", "checks": ["CHECK(unchecked <> 'CHECK(no)')"] },
+    { "sql": "  CREATE\tUNIQUE  INDEX IF NOT EXISTS u ON t(a , b)\r\n", "normalised": "CREATE UNIQUE INDEX u ON t(a,b)", "checks": [] },
+    { "sql": "CREATE TABLE c (n TEXT -- café ☕ comment\n  CHECK (n <> 'café'))", "normalised": "CREATE TABLE c(n TEXT CHECK(n <> 'café'))", "checks": ["CHECK(n <> 'café')"] }
+  ]
+}

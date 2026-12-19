@@ -1,0 +1,9 @@
+{
+  "version": "2026-12-16T00:00:00Z",
+  "min_reader_version": "2026-12-16T00:00:00Z",
+  "kind": "paired",
+  "foreign_keys_off": true,
+  "legacy_alter_table": true,
+  "summary": "The baseline upgrade (B): brings any ledger from before the contract to exactly the baseline shape, with the four db_metadata columns, and checks the shape and every count before it commits.",
+  "changes_counts": ["entries_fts"]
+}

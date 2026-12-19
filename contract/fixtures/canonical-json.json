@@ -1,0 +1,16 @@
+{
+  "comment": "Canonical JSON (plans/2026-12-15-contract-and-versions-design.md §5.3): both apps parse each `input` and must write exactly `output`. Keys sort by UTF-16 code unit, which puts U+1D11E (a surrogate pair, D834 DD1E) before U+FF5A; sorting by Unicode scalar would not.",
+  "cases": [
+    { "input": {"b": 1, "a": 2}, "output": "{\"a\":2,\"b\":1}" },
+    { "input": {"z": [3, 2, 1], "A": null, "a": true, "B": false}, "output": "{\"A\":null,\"B\":false,\"a\":true,\"z\":[3,2,1]}" },
+    { "input": {"path": "attachments/2026/a.jpg"}, "output": "{\"path\":\"attachments/2026/a.jpg\"}" },
+    { "input": {"ｚ": 1, "𝄞": 2, "é": 3, "e": 4}, "output": "{\"e\":4,\"é\":3,\"𝄞\":2,\"ｚ\":1}" },
+    { "input": {"s": "quote \" backslash \\ tab \t newline \n cr \r bell \u0007 nul \u0000 del \u007f"}, "output": "{\"s\":\"quote \\\" backslash \\\\ tab \\t newline \\n cr \\r bell \\u0007 nul \\u0000 del \u007f\"}" },
+    { "input": {"n": -42, "big": 9007199254740991, "zero": 0}, "output": "{\"big\":9007199254740991,\"n\":-42,\"zero\":0}" },
+    { "input": {"p1": 9007199254740992, "d2": 3}, "output": "{\"d2\":3,\"p1\":9007199254740992}" },
+    { "input": {"at": "2027-01-01T00:00:00Z", "contract_version": "2027-01-10T00:00:00Z", "keys": ["balance-drift:e1", "orphan-posting:p2"]}, "output": "{\"at\":\"2027-01-01T00:00:00Z\",\"contract_version\":\"2027-01-10T00:00:00Z\",\"keys\":[\"balance-drift:e1\",\"orphan-posting:p2\"]}" },
+    { "input": [], "output": "[]" },
+    { "input": {}, "output": "{}" },
+    { "input": {"nested": {"y": {"b": [], "a": {}}, "x": "東京 ☕"}}, "output": "{\"nested\":{\"x\":\"東京 ☕\",\"y\":{\"a\":{},\"b\":[]}}}" }
+  ]
+}

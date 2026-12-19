@@ -1,0 +1,20 @@
+{
+  "comment": "What the shape fingerprint reads from a CREATE TABLE's text that no pragma reports (plans/2026-12-15-contract-and-versions-design.md §6.5, extended in review round 1 of #913): each column's declared COLLATE (BINARY when none; a COLLATE inside a CHECK is not the column's), and which columns' foreign keys are DEFERRABLE INITIALLY DEFERRED. Column names are ASCII-lowercased. Both apps run every case.",
+  "cases": [
+    {
+      "sql": "CREATE TABLE c (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, x TEXT CHECK (x = 'a' COLLATE nocase), -- COLLATE RTRIM in a comment\n y TEXT)",
+      "collations": { "id": "BINARY", "name": "NOCASE", "x": "BINARY", "y": "BINARY" },
+      "deferred": []
+    },
+    {
+      "sql": "CREATE TABLE \"t\" (\"Odd Name\" TEXT collate rtrim, B INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED, c INTEGER REFERENCES p(id) NOT DEFERRABLE INITIALLY DEFERRED, d INT, e INT, CONSTRAINT fk FOREIGN KEY (d, e) REFERENCES p(a, b) DEFERRABLE INITIALLY DEFERRED, UNIQUE (b, c), CHECK (c > 0))",
+      "collations": { "odd name": "RTRIM", "b": "BINARY", "c": "BINARY", "d": "BINARY", "e": "BINARY" },
+      "deferred": ["b", "d", "e"]
+    },
+    {
+      "sql": "CREATE TABLE x (a TEXT DEFAULT 'COLLATE NOCASE, b' COLLATE NOCASE, f TEXT REFERENCES p(id) DEFERRABLE INITIALLY IMMEDIATE)",
+      "collations": { "a": "NOCASE", "f": "BINARY" },
+      "deferred": []
+    }
+  ]
+}

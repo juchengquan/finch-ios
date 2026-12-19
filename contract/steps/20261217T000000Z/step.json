@@ -1,0 +1,9 @@
+{
+  "version": "2026-12-17T00:00:00Z",
+  "min_reader_version": "2026-12-17T00:00:00Z",
+  "kind": "paired",
+  "foreign_keys_off": false,
+  "legacy_alter_table": false,
+  "summary": "The timeline (step 6): db_metadata gains instance_id, the never-reset change_count, lineage and history_unknown, which the overwrite warning reads; a ledger from before it starts a new timeline that warns at its next import, once.",
+  "changes_counts": []
+}

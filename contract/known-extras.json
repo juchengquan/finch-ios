@@ -1,0 +1,32 @@
+{
+  "comment": "Objects a ledger may carry that are not in the contract's shape, and that the shape check allows (plans/2026-12-15-contract-and-versions-design.md §6.5). Each is named one by one; a new one is added here by name, never by widening the rule (open question 10).",
+  "tables": [
+    "grdb_migrations",
+    "transactions",
+    "transaction_attachments",
+    "transactions_fts"
+  ],
+  "indexes": [
+    "idx_txn_account_date",
+    "idx_txn_account_status",
+    "idx_txn_category",
+    "idx_txn_counterparty",
+    "idx_txn_dedup",
+    "idx_txn_ledger_date",
+    "idx_txn_pending",
+    "idx_txn_refunded",
+    "idx_txn_source_template",
+    "idx_txn_transfer_group",
+    "idx_attach_ledger",
+    "idx_attach_txn"
+  ],
+  "triggers": [
+    "tr_snapshot_balance",
+    "tr_txn_fts_delete",
+    "tr_txn_fts_insert",
+    "tr_txn_fts_update",
+    "tr_update_account_balance",
+    "tr_update_ledger_summary",
+    "tr_update_ledger_summary_status"
+  ]
+}

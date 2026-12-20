@@ -6,9 +6,9 @@
 -- EXISTS, and there are no PRAGMA lines: the caller owns the connection's
 -- pragmas, and PRAGMA foreign_keys is a no-op inside a transaction anyway.
 --
--- Generated into ios/FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift
--- and frontend/lib/db/core/contract.generated.ts. After editing, run from the
--- repo root:  bun contract/tools/generate.ts
+-- Generated into contract/generated/Schema+Generated.swift (carried to
+-- finch-ios by contract/tools/sync-ios.ts) and frontend/lib/db/core/contract.generated.ts.
+-- After editing, run from the repo root:  bun contract/tools/generate.ts
 -- Comments are kept: SQLite stores them with each CREATE, so one source text
 -- gives both apps the same schema text.
 

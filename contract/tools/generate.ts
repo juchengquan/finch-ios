@@ -2,7 +2,7 @@
 //
 // Reads contract/ (versions.json, schema.sql, baseline.sql, known-extras.json
 // and the steps in contract/steps/) and writes:
-//   ios/FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift
+//   contract/generated/Schema+Generated.swift
 //   frontend/lib/db/core/contract.generated.ts
 // (plans/2026-12-15-contract-and-versions-design.md §4.2).
 //
@@ -29,7 +29,7 @@ import { PAIRED_STEPS } from '../../frontend/lib/db/contract-steps/index';
 
 export const REPO_ROOT = path.join(import.meta.dir, '..', '..');
 const CONTRACT = path.join(REPO_ROOT, 'contract');
-export const SWIFT_OUT = path.join(REPO_ROOT, 'ios/FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift');
+export const SWIFT_OUT = path.join(REPO_ROOT, 'contract/generated/Schema+Generated.swift');
 export const TS_OUT = path.join(REPO_ROOT, 'frontend/lib/db/core/contract.generated.ts');
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;

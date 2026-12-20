@@ -24,10 +24,10 @@ bun contract/tools/generate.ts           # writes both generated copies
 bun contract/tools/generate.ts --check   # what CI runs (the `guards` job, ci-local.sh)
 ```
 
-It writes `ios/FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift` and
-`frontend/lib/db/core/contract.generated.ts`. Each app tests the hashes in its
-copy, so a hand edit fails. The generator builds its step list from `steps/`
-and never reads its own output.
+It writes `contract/generated/Schema+Generated.swift` (carried into finch-ios by
+`tools/sync-ios.ts`) and `frontend/lib/db/core/contract.generated.ts`. Each app
+tests the hashes in its copy, so a hand edit fails. The generator builds its
+step list from `steps/` and never reads its own output.
 
 An existing ledger changes **only** through a step, and `schema.sql` must give
 the shape `baseline.sql` plus every step gives (the generator checks).

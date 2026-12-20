@@ -26,16 +26,18 @@ final class TimelineStepTests: XCTestCase {
         try q.read { try Row.fetchOne($0, sql: "SELECT * FROM db_metadata WHERE id = 1")! }
     }
 
-    func test_isTheNewestStep_andRaisesTheFloorToItself() {
-        XCTAssertEqual(Schema.version, step)
-        XCTAssertEqual(Schema.minReaderVersion, step)
-        XCTAssertEqual(ContractSteps.all.last?.minReaderVersion, step)
+    func test_raisesTheFloorToItself() {
+        // A later step may raise the build's floor further; never below this one.
+        XCTAssertGreaterThanOrEqual(Schema.version, step)
+        XCTAssertGreaterThanOrEqual(Schema.minReaderVersion, step)
+        XCTAssertEqual(ContractSteps.all.first { $0.version == step }?.minReaderVersion, step)
     }
 
     func test_onItsFixture_givesTheWebsAfterDump_byteForByte() throws {
         let q = try before()
         try ContractRunner.run(on: q, now: ContractShape.harnessNow,
-                               instanceId: ContractShape.harnessInstanceId, appVersion: "test")
+                               instanceId: ContractShape.harnessInstanceId, appVersion: "test",
+                               upTo: step)
         let want = try String(contentsOf: fixtureDir.appendingPathComponent("after.dump"), encoding: .utf8)
         XCTAssertTrue(try q.read { try ContractDump.dump($0) } == want,
                       "the step on fixture/before.sql must give fixture/after.dump (the web writes it)")
@@ -44,7 +46,8 @@ final class TimelineStepTests: XCTestCase {
     func test_aLedgerFromBeforeIt_startsANewTimeline_thatWarnsOnce() throws {
         let q = try before()
         XCTAssertEqual(try ContractRunner.run(on: q, now: ContractShape.harnessNow,
-                                              instanceId: ContractShape.harnessInstanceId, appVersion: "test"), [step])
+                                              instanceId: ContractShape.harnessInstanceId, appVersion: "test",
+                                              upTo: step), [step])
         let m = try meta(q)
         XCTAssertEqual(m["instance_id"] as String?, ContractShape.harnessInstanceId)
         XCTAssertEqual(m["change_count"] as Int?, 0)

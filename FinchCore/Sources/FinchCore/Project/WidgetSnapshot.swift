@@ -54,10 +54,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Income goals are left out: "$0 of a $10,000 salary goal" counted as unused
     /// budget, so $900 of $1,000 spent read 8% instead of 90%. Pure.
     public static func budgetUsedPct(_ budgets: [BudgetRow], _ txns: [Tx], _ today: String,
-                                     _ categories: [CategoryNode]) -> Int {
+                                     _ categories: [CategoryNode], currency: String = "USD") -> Int {
         var used = 0.0, base = 0.0
         for b in budgets where b.type == "expense" {
-            let p = Selectors.budgetProgress(b, txns, today, categories)
+            let p = Selectors.budgetProgress(b, txns, today, categories, currency: currency)
             used += p.used; base += p.base
         }
         guard base > 0 else { return 0 }

@@ -145,11 +145,35 @@ final class MinorUnitStorageTests: XCTestCase {
         XCTAssertEqual(try balance(q, "yen-1"), -1000)
     }
 
+    /// The DDL writes the CASE out (a trigger cannot call a function); this pins
+    /// it to the minor-units table.
+    func test_the_balance_trigger_rounds_to_the_digits_the_audit_uses() {
+        XCTAssertTrue(Schema.ddl.contains("ROUND(current_balance + NEW.amount, \(Currencies.balanceDigitsSQL("currency")))"))
+    }
+
     /// A running total rounded to the cent at each purchase drifted: -1.23, -2.46, -3.69.
     func test_a_dinar_account_balance_keeps_its_fils_across_several_purchases() throws {
         let q = try db()
         for i in 0..<3 { try purchase(q, "dinar", "dinar-1", -1.234, merchant: "Shop \(i)") }
         XCTAssertEqual(try balance(q, "dinar-1"), -3.702)
+    }
+
+    /// Written straight into the database, with no app code after it: the
+    /// trigger is the only thing that moves the cached balance, as it is for an
+    /// import or any future writer (#935).
+    func test_the_balance_trigger_alone_keeps_a_dinar_account_to_the_fils() throws {
+        let q = try db()
+        try q.write { db in
+            try db.execute(sql: """
+                INSERT INTO entries (id,ledger_id,date,kind,status,created_at,updated_at)
+                VALUES ('e-trig','dinar','2026-05-01','expense','confirmed',datetime('now'),datetime('now'))
+                """)
+            try db.execute(sql: """
+                INSERT INTO postings (id,entry_id,account_id,amount,currency,amount_base,exchange_rate)
+                VALUES ('p-trig','e-trig','dinar-1',-1.234,'BHD',-1.234,1)
+                """)
+        }
+        XCTAssertEqual(try balance(q, "dinar-1"), -1.234)
     }
 
     func test_a_dinar_opening_balance_keeps_its_fils() throws {

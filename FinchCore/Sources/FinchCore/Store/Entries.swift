@@ -344,8 +344,14 @@ public enum Entries {
     }
 
     /// `kind`: a TRANSFER may value one unrated leg from the other (see below).
+    ///
+    /// `carriedAmounts`: the write changed no amount — every account leg is the
+    /// stored one (see `sameAccountAmounts`). Such a leg keeps its stored amount
+    /// exactly, cents and all: rounding it to the currency's precision would
+    /// change a figure the user never touched (#936).
     private static func resolveLegs(_ db: Database, _ ledgerId: String, _ date: String,
-                                    _ base: String, _ inputs: [Leg], _ kind: Kind) throws -> [ResolvedLeg] {
+                                    _ base: String, _ inputs: [Leg], _ kind: Kind,
+                                    carriedAmounts: Bool = false) throws -> [ResolvedLeg] {
         var legs: [ResolvedLeg] = []
         // A transfer's leg with no rate to the base on or before the date, decided
         // up front; and failing that, a leg whose lookup found no rate at all.
@@ -377,9 +383,13 @@ public enum Entries {
                 }
                 // Each figure to its own currency's precision (#926): the amount in
                 // the account's, the base amount in the ledger's, the typed figure
-                // in the currency it was typed in.
+                // in the currency it was typed in. A CARRIED leg keeps the amount
+                // it was stored with (#936) — a pre-#926 yen transfer stored
+                // −1000.49 / +1000.50 would be rounded to −1000 / +1001, and the
+                // two sides would then differ.
                 legs.append(ResolvedLeg(id: a.id ?? newId("p"), accountId: a.accountId, categoryId: nil,
-                    amount: Currencies.roundToMinorUnits(a.amount, for: currency), currency: currency,
+                    amount: carriedAmounts ? a.amount : Currencies.roundToMinorUnits(a.amount, for: currency),
+                    currency: currency,
                     amountBase: Currencies.roundToMinorUnits(amountBase!, for: base),
                     exchangeRate: rate!, memo: a.memo,
                     origAmount: a.origAmount.map { Currencies.roundToMinorUnits($0, for: a.origCurrency ?? currency) },
@@ -480,13 +490,24 @@ public enum Entries {
             if acct[0].accountId == acct[1].accountId {
                 throw I18nError("error.transfer.sameAccount", [:], "Pick two different accounts")
             }
-            if acct.contains(where: { r2($0.amount) == 0 }) {
-                throw I18nError("error.transfer.amountGt0", [:], "Transfer amount must be greater than 0")
-            }
-            // One leg out, one leg in. Subsumes postTransfer's `receivedGt0`, and
-            // catches the sign errors that check could not see.
-            if !(acct.contains { $0.amount < 0 } && acct.contains { $0.amount > 0 }) {
-                throw I18nError("error.transfer.receivedGt0", [:], "Received amount must be greater than 0")
+            // The zero and sign checks judge the amounts a write SETS. A rebuild
+            // that only carries the stored legs through is not judged (#936): a
+            // pre-#926 yen transfer stored below one yen (0.01) is a real stored
+            // amount, and must never block a date edit or a base change. The
+            // same-account check above still applies, and a write that sets an
+            // amount still is.
+            if !amountsCarried {
+                // As stored, to the currency's own precision (#926): a 0.4 yen
+                // leg rounds to 0 and moved nothing. `r2` here let it through,
+                // because the yen has no cents to round to.
+                if acct.contains(where: { Currencies.roundToMinorUnits($0.amount, for: $0.currency) == 0 }) {
+                    throw I18nError("error.transfer.amountGt0", [:], "Transfer amount must be greater than 0")
+                }
+                // One leg out, one leg in. Subsumes postTransfer's `receivedGt0`, and
+                // catches the sign errors that check could not see.
+                if !(acct.contains { $0.amount < 0 } && acct.contains { $0.amount > 0 }) {
+                    throw I18nError("error.transfer.receivedGt0", [:], "Received amount must be greater than 0")
+                }
             }
             // Two accounts in the SAME currency must agree. Otherwise
             // `appendResidue` force-balances the difference into the FX equity
@@ -762,7 +783,6 @@ public enum Entries {
                 try db.execute(sql: "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)", arguments: [entryId, tagId])
             }
             try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [entryId])
-            try recomputeFinerThanCents(db, legs)
             try db.execute(sql: "RELEASE \(sp)")
         } catch {
             try? db.execute(sql: "ROLLBACK TO \(sp)")
@@ -770,19 +790,6 @@ public enum Entries {
             throw error
         }
         return entryId
-    }
-
-    /// The balance trigger (tr_post_balance) keeps current_balance to the cent,
-    /// whatever the currency, so a dinar account's fils were lost one purchase at
-    /// a time: three 1.234 purchases left it at -3.69. Each account leg in a
-    /// currency finer than the cent is recomputed from its postings instead
-    /// (#926). Two- and zero-decimal accounts keep the trigger's figure untouched,
-    /// as before. Mirror of the web's `recomputeFinerThanCents`.
-    private static func recomputeFinerThanCents(_ db: Database, _ legs: [ResolvedLeg]) throws {
-        let ids = Set(legs.compactMap { l in
-            Currencies.minorUnits(for: l.currency) > 2 ? l.accountId : nil
-        })
-        for id in ids.sorted() { try recomputeAccountFromPostings(db, id) }
     }
 
     /// An account's currency; "" (two decimals, the ISO default) when there is no
@@ -977,15 +984,23 @@ public enum Entries {
     }
 
     /// Whether a rebuild's account legs are the stored ones: the same accounts
-    /// with the same amounts, as a multiset (#928). A carried leg is rounded
-    /// again by `resolveLegs`, which gives back the same double for an amount
-    /// already at its currency's precision. Mirror of the web's `sameAccountAmounts`.
-    private static func sameAccountAmounts(_ stored: [Row], _ legs: [ResolvedLeg]) -> Bool {
+    /// with the same amounts, as a multiset (#928).
+    ///
+    /// Compared against the amounts the write SUPPLIED, not against the ones
+    /// `resolveLegs` rounds them to (#936): a rebuild that changes no amount
+    /// carries the stored figures through, even where the currency's precision
+    /// would round them (a pre-#926 yen transfer stored −1000.49 / +1000.50). A
+    /// write that DOES set an amount is judged on what it set.
+    /// Mirror of the web's `sameAccountAmounts`.
+    private static func sameAccountAmounts(_ stored: [Row], _ inputs: [Leg]) -> Bool {
         let byKey: ([(String, Double)]) -> [(String, Double)] = {
             $0.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
         }
         let before = byKey(stored.compactMap { r in (r["account_id"] as String?).map { ($0, r["amount"] as Double) } })
-        let after = byKey(legs.compactMap { l in l.accountId.map { ($0, l.amount) } })
+        let after = byKey(inputs.compactMap { leg -> (String, Double)? in
+            if case .account(let a) = leg { return (a.accountId, a.amount) }
+            return nil
+        })
         return before.count == after.count && zip(before, after).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
     }
 
@@ -1068,7 +1083,15 @@ public enum Entries {
                     }
                 }
                 try db.execute(sql: "DELETE FROM postings WHERE entry_id = ?", arguments: [entryId])
-                var resolved = try resolveLegs(db, ledgerId, date, base, inputs, kind)
+                // Whether this rebuild carries the stored account legs through
+                // unchanged (#936): the same accounts, with the amounts the write
+                // supplied. A carried leg keeps its stored amount verbatim — the
+                // currency's precision would round a pre-#926 yen figure (stored
+                // −1000.49) to whole yen, and the two sides of a same-currency
+                // transfer would then differ (1000 against 1001), which the
+                // same-currency rule refuses.
+                let carried = sameAccountAmounts(oldLegRows, inputs)
+                var resolved = try resolveLegs(db, ledgerId, date, base, inputs, kind, carriedAmounts: carried)
                 if !legsProvided {
                     // date-only re-lock: scale kept category legs by newSum/oldSum.
                     let oldSum = oldLegRows.filter { ($0["account_id"] as String?) != nil }.reduce(0.0) { $0 + ($1["amount_base"] as Double) }
@@ -1081,7 +1104,7 @@ public enum Entries {
                 }
                 try appendResidue(db, ledgerId, base, &resolved)
                 try validateShape(kind, resolved, try categoryMeta(db, resolved),
-                                  amountsCarried: sameAccountAmounts(oldLegRows, resolved))
+                                  amountsCarried: carried)
                 try insertPostings(db, entryId, resolved)
                 for l in resolved where l.accountId != nil { touched.insert(l.accountId!) }
                 rebuiltLegs = resolved

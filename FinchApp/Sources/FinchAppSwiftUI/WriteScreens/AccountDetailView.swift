@@ -253,7 +253,7 @@ struct AccountDetailView: View {
                 HStack {
                     Text("Holdings")
                     Spacer()
-                    Text(store.displayMoney(Selectors.holdingsValueForAccount(store.holdings, a.id),
+                    Text(store.displayMoney(Selectors.holdingsValueForAccount(store.holdings, a.id, currency: a.currency ?? ""),
                                             from: a.currency))
                 }
                 if let unrealized = HoldingsPanel.unrealizedTotal(holdings) {

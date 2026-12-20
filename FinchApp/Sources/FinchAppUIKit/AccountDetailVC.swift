@@ -466,7 +466,7 @@ final class AccountDetailVC: UIViewController {
     /// the Add row below says what to do.
     private func holdingsHeader(_ account: AccountRow, _ holdings: [Holding]) -> HeaderContent {
         guard !holdings.isEmpty else { return .plain(String(localized: "Holdings")) }
-        let value = Selectors.holdingsValueForAccount(store.holdings, account.id)
+        let value = Selectors.holdingsValueForAccount(store.holdings, account.id, currency: account.currency ?? "")
         let subtitle = HoldingsPanel.unrealizedTotal(holdings).map {
             String(localized: "\(store.displayMoney($0, from: account.currency)) unrealized")
         }

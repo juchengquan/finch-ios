@@ -66,6 +66,15 @@ final class BudgetHistoryTests: XCTestCase {
         XCTAssertEqual(pts[0].base, 100)    // past: plain amount
         XCTAssertEqual(pts[1].base, 125)    // current: amount + carryForward (expense)
     }
+
+    func test_baseKeepsTheDinarFils() {
+        // #934: a cycle's base is an amount in the ledger base, so it keeps the
+        // currency's own decimals. r2 would read 1.23 in every cycle.
+        let pts = Selectors.budgetCycleHistory(budget(amount: 1.234), [], "2026-04-10", currency: "BHD")
+        XCTAssertEqual(pts.count, 2)
+        XCTAssertEqual(pts.map(\.base), [1.234, 1.234])
+    }
+
     func test_windowedMatchedTransactions_pastCycle() {
         let txns = [
             tx("1", -50, "2026-03-10"),

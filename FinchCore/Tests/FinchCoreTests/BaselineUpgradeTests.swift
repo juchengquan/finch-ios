@@ -148,7 +148,7 @@ final class BaselineUpgradeTests: XCTestCase {
             XCTAssertEqual(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").count, 0, file: file, line: line)
             XCTAssertEqual(try String.fetchOne(db, sql: "SELECT contract_version FROM db_metadata"), Schema.version,
                            file: file, line: line)
-            XCTAssertEqual(ContractShape.check(try ContractShape.fingerprint(db), against: try ContractShape.shapeAt(b)).differences,
+            XCTAssertEqual(ContractShape.check(try ContractShape.fingerprint(db), against: try ContractShape.shapeAt(Schema.version)).differences,
                            [], file: file, line: line)
             // Option B: an older iOS build installed over this one finds nothing to run.
             XCTAssertTrue(try Migrations.makeMigrator().hasCompletedMigrations(db), file: file, line: line)

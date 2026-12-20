@@ -248,7 +248,8 @@ extension Selectors {
     /// a ¥15,000 bill on a yen card counted as $15,000.
     public static func monthForecast(_ txns: [Tx], _ scheduled: [ScheduledTemplate],
                                      _ ledgerId: String, _ month: String, _ today: String,
-                                     activity: ForecastActivity? = nil) -> MonthForecast? {
+                                     activity: ForecastActivity? = nil,
+                                     currency: String = "USD") -> MonthForecast? {
         if month.isEmpty { return nil }
         let p = month.split(separator: "-").map { Int($0) ?? 0 }
         let y = p.count > 0 ? p[0] : 0, m = p.count > 1 ? p[1] : 1
@@ -300,12 +301,13 @@ extension Selectors {
         }
 
         let dailyRunRate = daysElapsed > 0 ? mtdSpent / Double(daysElapsed) : 0
-        let unscheduledRest = inMonth ? r2(dailyRunRate * Double(daysRemaining)) : 0
-        let projected = r2(mtdSpent + unscheduledRest + scheduledRest)
+        let unscheduledRest = inMonth ? Currencies.roundToMinorUnits(dailyRunRate * Double(daysRemaining), for: currency) : 0
+        let projected = Currencies.roundToMinorUnits(mtdSpent + unscheduledRest + scheduledRest, for: currency)
         return MonthForecast(
-            mtdSpent: Currencies.roundSum(mtdSpent), unscheduledRest: unscheduledRest, scheduledRest: r2(scheduledRest),
+            mtdSpent: Currencies.roundSum(mtdSpent), unscheduledRest: unscheduledRest,
+            scheduledRest: Currencies.roundToMinorUnits(scheduledRest, for: currency),
             projected: projected, daysElapsed: daysElapsed, daysRemaining: daysRemaining,
-            daysInMonth: daysInMo, dailyRunRate: r2(dailyRunRate))
+            daysInMonth: daysInMo, dailyRunRate: Currencies.roundToMinorUnits(dailyRunRate, for: currency))
     }
 
     /// A template amount, in its account's currency, in the ledger's base on `date`.

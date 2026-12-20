@@ -27,6 +27,13 @@ extension DatabaseQueue {
     /// `contract_version` or floor, `schema_version` at FROZEN_VERSION. `runAll` then runs
     /// the frozen GRDB list on it (whatever `grdb_migrations` lacks), and the contract steps.
     func makePreContract() throws {
+        // A file this build made carries objects later steps add (a changed
+        // trigger, a new index). Re-converge it to the baseline first: that is
+        // the shape a file from before the contract really has, and the
+        // baseline upgrade must be able to reach the baseline from it.
+        if let baseline = Schema.baselineVersion {
+            _ = try LoweredRecovery.reconverge(self, to: baseline)
+        }
         try write {
             try $0.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",
                            arguments: [Schema.frozenVersion])

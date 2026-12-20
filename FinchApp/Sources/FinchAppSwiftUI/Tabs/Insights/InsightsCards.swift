@@ -26,7 +26,7 @@ struct InsightsCard: View {
         let ctx = InsightContext(
             txns: store.txns, accounts: store.accounts, budgets: store.budgets,
             categories: store.pickableCategories, ledgerId: store.activeLedgerId,
-            month: String(store.today.prefix(7)), today: store.today)
+            month: String(store.today.prefix(7)), today: store.today, currency: store.baseCurrency)
         let insights = Selectors.generateInsights(ctx, fmt: store.displayMoneyBase)
         // Custom card chrome (matches `Card`) — the header is a disclosure control,
         // so we can't reuse `Card(title:)`.
@@ -115,9 +115,9 @@ struct NetWorthCard: View {
     var months = 6
     var body: some View {
         let endMonth = String(store.today.prefix(7))
-        let pts = Selectors.netWorthByMonth(store.txns, store.accounts, store.activeLedgerId, endMonth, months) {
+        let pts = Selectors.netWorthByMonth(store.txns, store.accounts, store.activeLedgerId, endMonth, months, {
             store.toBase($0, from: $1)
-        }
+        }, store.baseCurrency)
         Card(title: "Net worth") {
             LineChart(data: pts.map { LineChart.DataPoint(x: AppDate.chartMonth($0.m), y: $0.v) },
                       xLabel: "Month", yLabel: "Net worth", format: store.displayMoneyBase, masked: store.privacyMode)
@@ -189,7 +189,8 @@ struct ForecastCard: View {
         // MTD + run-rate + remaining scheduled (the upcoming-bills term).
         Card(title: "\(monthLabel(month)) forecast") {
             if let f = Selectors.monthForecast(store.txns, store.scheduled, store.activeLedgerId, month, today,
-                                               activity: store.monthForecastActivity) {
+                                               activity: store.monthForecastActivity,
+                                               currency: store.baseCurrency) {
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Spent so far", value: store.displayMoneyBase(f.mtdSpent))
                     if f.scheduledRest > 0 {
@@ -538,7 +539,7 @@ struct SpendingHeatmapCard: View {
 struct NetWorthByTypeCard: View {
     @EnvironmentObject private var store: FinchStore
     var body: some View {
-        let rows = Selectors.netWorthByAccountType(store.accounts, store.activeLedgerId) { store.toBase($0, from: $1) }
+        let rows = Selectors.netWorthByAccountType(store.accounts, store.activeLedgerId, { store.toBase($0, from: $1) }, store.baseCurrency)
             .filter { $0.balance != 0 }
         let assets = rows.filter { $0.balance > 0 }
         Card(title: "Net worth by type") {

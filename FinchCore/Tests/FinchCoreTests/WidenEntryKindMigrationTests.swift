@@ -45,6 +45,10 @@ final class WidenEntryKindMigrationTests: XCTestCase {
                     """)
                 try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = 'e\(n)'")
             }
+            // The current DDL carries the balance trigger as a later contract
+            // step leaves it; a pre-migration file has the baseline one, which
+            // the baseline upgrade restores.
+            try db.execute(sql: "DROP TRIGGER tr_post_balance")
         }
         return q
     }

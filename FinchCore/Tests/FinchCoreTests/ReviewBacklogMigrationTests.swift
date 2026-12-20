@@ -158,6 +158,7 @@ final class ReviewBacklogMigrationTests: XCTestCase {
             try Schema.apply(to: db)
             try Self.seed(db)
         }
+        try q.makePreContract()   // a file from the web has no contract_version
         try Migrations.runAll(on: q)
         let r = try reviewedAt(q)
         XCTAssertNil(r["old1"] ?? nil)

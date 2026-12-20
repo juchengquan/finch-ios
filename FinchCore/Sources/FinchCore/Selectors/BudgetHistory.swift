@@ -34,7 +34,7 @@ extension Selectors {
     /// when `today` precedes the start date.
     public static func budgetCycleHistory(_ budget: BudgetRow, _ txns: [Tx], _ today: String,
                                           _ categories: [CategoryNode] = [],
-                                          cycles: Int = 6) -> [BudgetCyclePoint] {
+                                          cycles: Int = 6, currency: String = "USD") -> [BudgetCyclePoint] {
         guard budget.isRecurring != 0 else { return [] }
         let start = date(budget.startDate), now = date(today)
         guard now >= start else { return [] }
@@ -66,7 +66,7 @@ extension Selectors {
 
         return windows.enumerated().map { i, w in
             let isCurrent = i == windows.count - 1
-            let base = r2(budget.amount + (isCurrent && isExpense ? budget.carryForward : 0))
+            let base = Currencies.roundToMinorUnits(budget.amount + (isCurrent && isExpense ? budget.carryForward : 0), for: currency)
             let used = Currencies.roundSum(usedInWindow(budget, txns, matchSet, accountSet, from: w.from, to: w.to,
                                        fromTime: turnover, toTime: turnover))
             return BudgetCyclePoint(from: w.from, to: w.to, fromTime: turnover, toTime: turnover,

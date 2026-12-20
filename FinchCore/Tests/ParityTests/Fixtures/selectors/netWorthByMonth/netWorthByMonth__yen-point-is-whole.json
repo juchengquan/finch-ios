@@ -1,0 +1,38 @@
+{
+  "name": "yen-point-is-whole",
+  "selector": "netWorthByMonth",
+  "input": {
+    "txns": [],
+    "accounts": [
+      {
+        "id": "a1",
+        "ledgerId": "personal",
+        "name": "Checking",
+        "type": "cash",
+        "currency": "JPY",
+        "balance": 1000.6,
+        "openingBalance": 0,
+        "openingBalanceBase": 0,
+        "groupId": null,
+        "groupName": null,
+        "includeInNetWorth": 1,
+        "isActive": true,
+        "color": null,
+        "sortOrder": 0,
+        "lastReconciledAt": null,
+        "lastReconciledBalance": null,
+        "archivedAt": null
+      }
+    ],
+    "ledgerId": "personal",
+    "endMonth": "2026-05",
+    "n": 1,
+    "currency": "JPY"
+  },
+  "expected": [
+    {
+      "m": "May",
+      "v": 1001
+    }
+  ]
+}

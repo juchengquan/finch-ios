@@ -1,0 +1,9 @@
+{
+  "version": "2026-12-20T00:00:00Z",
+  "min_reader_version": "2026-12-20T00:00:00Z",
+  "kind": "sql",
+  "foreign_keys_off": false,
+  "legacy_alter_table": false,
+  "summary": "The balance rule keeps a cached balance to its account currency's own decimals (three for the dinar and its siblings, two otherwise), and every cached balance is recomputed once at that precision, so a balance rounded to the cent before #926 is correct now rather than at its next write.",
+  "changes_counts": []
+}

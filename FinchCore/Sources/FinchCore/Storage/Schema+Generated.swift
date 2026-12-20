@@ -11,9 +11,9 @@ extension Schema {
     public static let baselineVersion: String? = "2026-12-16T00:00:00Z"
     /// SCHEMA_VERSION: the newest step's version (FROZEN_VERSION before any step). What this
     /// build stamps, and the newest floor it reads.
-    public static let version = "2026-12-17T00:00:00Z"
+    public static let version = "2026-12-20T00:00:00Z"
     /// What a fresh file's floor is: the highest min_reader_version any step declares.
-    public static let minReaderVersion = "2026-12-17T00:00:00Z"
+    public static let minReaderVersion = "2026-12-20T00:00:00Z"
 
     /// contract/schema.sql, byte for byte: the DDL of a brand-new file.
     public static let ddl = #"""
@@ -610,15 +610,16 @@ BEGIN
 END;
 
 -- Cached balance: confirmed-entry account legs move it on INSERT, in the
--- account's own currency — no currency CASE (cf. the old
--- tr_update_account_balance). Edits/deletes recompute explicitly.
+-- account's own currency, kept to that currency's own precision (#935):
+-- three decimals for a 3-decimal currency (the dinar and its siblings), two
+-- otherwise. Edits/deletes recompute explicitly.
 CREATE TRIGGER IF NOT EXISTS tr_post_balance AFTER INSERT ON postings
 FOR EACH ROW WHEN NEW.account_id IS NOT NULL
   AND (SELECT status FROM entries WHERE id = NEW.entry_id) = 'confirmed'
 BEGIN
   UPDATE accounts
-     SET current_balance = ROUND(current_balance + NEW.amount, 2),
-         updated_at = datetime('now')
+     SET current_balance = ROUND(current_balance + NEW.amount, CASE WHEN currency IN ('BHD','IQD','JOD','KWD','LYD','OMR','TND') THEN 3 ELSE 2 END),
+         updated_at = CURRENT_TIMESTAMP
    WHERE id = NEW.account_id;
 END;
 
@@ -716,7 +717,7 @@ BEGIN
 END;
 
 """#
-    public static let ddlSHA256 = "42719d60ab423bbe83f60a87f092cd30238760f6e4edce0391e717b6a1e5717f"
+    public static let ddlSHA256 = "72840cb3f65e6fe31caedd982a06f1363507d78ed26a7ba8ab30bee321e34c5a"
 }
 
 /// contract/baseline.sql, byte for byte: frozen at the first contract step, and what the
@@ -1414,6 +1415,38 @@ extension ContractSteps {
                      summary: "The timeline (step 6): db_metadata gains instance_id, the never-reset change_count, lineage and history_unknown, which the overwrite warning reads; a ledger from before it starts a new timeline that warns at its next import, once.",
                      changesCounts: [],
                      body: .paired),
+        ContractStep(version: "2026-12-20T00:00:00Z", minReaderVersion: "2026-12-20T00:00:00Z",
+                     foreignKeysOff: false, legacyAlterTable: false,
+                     summary: "The balance rule keeps a cached balance to its account currency's own decimals (three for the dinar and its siblings, two otherwise), and every cached balance is recomputed once at that precision, so a balance rounded to the cent before #926 is correct now rather than at its next write.",
+                     changesCounts: [],
+                     body: .sql(#"""
+-- #935: the cached balance keeps the decimals of its account currency.
+--
+-- Before this step tr_post_balance rounded every account to the cent, so a
+-- dinar account lost its fils one purchase at a time (#926 worked around it in
+-- the app after each write). This replaces the rule, and recomputes the cache
+-- once so a balance rounded to the cent before #926 is correct now.
+
+DROP TRIGGER IF EXISTS tr_post_balance;
+
+CREATE TRIGGER IF NOT EXISTS tr_post_balance AFTER INSERT ON postings
+FOR EACH ROW WHEN NEW.account_id IS NOT NULL
+  AND (SELECT status FROM entries WHERE id = NEW.entry_id) = 'confirmed'
+BEGIN
+  UPDATE accounts
+     SET current_balance = ROUND(current_balance + NEW.amount, CASE WHEN currency IN ('BHD','IQD','JOD','KWD','LYD','OMR','TND') THEN 3 ELSE 2 END),
+         updated_at = CURRENT_TIMESTAMP
+   WHERE id = NEW.account_id;
+END;
+
+-- The balance statement of the recovery re-derive, run once here: every cached
+-- balance from its confirmed postings, at the precision of the currency. It
+-- changes values, not row counts (changes_counts stays empty).
+UPDATE accounts SET current_balance = ROUND(COALESCE((
+   SELECT SUM(p.amount) FROM postings p JOIN entries e ON e.id = p.entry_id
+    WHERE p.account_id = accounts.id AND e.status = 'confirmed'), 0), CASE WHEN accounts.currency IN ('BHD','IQD','JOD','KWD','LYD','OMR','TND') THEN 3 ELSE 2 END);
+
+"""#)),
     ]
 }
 
@@ -1424,6 +1457,7 @@ public enum ContractShapes {
         "2026-10-19T00:00:00Z": "b0af0eb25d97d62a3f22bfe820785b35e35b9ff093b52fb7ae2753f96641f770",
         "2026-12-16T00:00:00Z": "3ac6739eac32475412e7e1f461e689ce4051e817325cd030a535a3e5342fe644",
         "2026-12-17T00:00:00Z": "60e5bb2ee54610578e9daed40813fd90479f97c26be4475278b9fe9678610d9f",
+        "2026-12-20T00:00:00Z": "3e77c2fd1418625de474d2d5d94066235fb75f96caa46a1151ae1787b9139d60",
     ]
 }
 

@@ -10,12 +10,13 @@ import GRDB
 /// same-currency-transfer.test.ts.
 final class SameCurrencyTransferTests: XCTestCase {
 
-    /// A dollar ledger and a dinar ledger, two accounts each in its own currency.
+    /// A dollar ledger, a dinar ledger and a yen ledger, two accounts each in its
+    /// own currency.
     private func db() throws -> DatabaseQueue {
         let q = try DatabaseQueue()
         try Migrations.runAll(on: q)
         try q.write { db in
-            for (id, ccy) in [("usd", "USD"), ("dinar", "BHD")] {
+            for (id, ccy) in [("usd", "USD"), ("dinar", "BHD"), ("jpy", "JPY")] {
                 try db.execute(sql: "INSERT INTO ledgers (id,name,base_currency,is_default,created_at,updated_at) VALUES (?,?,?,?,datetime('now'),datetime('now'))",
                                arguments: [id, id, ccy, id == "usd" ? 1 : 0])
                 for n in [1, 2] { try account(db, "\(id)-\(n)", id, ccy) }
@@ -357,5 +358,109 @@ final class SameCurrencyTransferTests: XCTestCase {
         XCTAssertEqual(try legs(q, id).count, 3)
         try apply(q, "updateTransfer", ["id": .string(id), "patch": .object(["fromAmount": .double(20)])])
         XCTAssertEqual(try legs(q, id), [[-20, -7.548], [20, 7.548]])
+    }
+
+    // MARK: an old yen transfer saved with cents (#936)
+
+    /// A yen transfer stored the way the older code could save it: the two
+    /// account legs a cent apart, kept to the cent whatever the currency, with
+    /// the cent booked as an fx leg. The yen has no minor unit, so no write path
+    /// saves this now — it is built by rewriting a posted transfer's legs.
+    @discardableResult
+    private func storedYenApart(_ q: DatabaseQueue, _ ledger: String, _ out: Double, _ into: Double) throws -> String {
+        try transfer(q, ledger, out)
+        let id = try lastTransfer(q).id
+        try q.write { db in
+            let ccy = try String.fetchOne(db, sql: "SELECT base_currency FROM ledgers WHERE id = ?", arguments: [ledger])!
+            let sys = try Entries.ensureSystemCategories(db, ledger)
+            try db.execute(sql: "UPDATE entries SET sealed = 0 WHERE id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount = ?, amount_base = ? WHERE entry_id = ? AND account_id IS NOT NULL AND amount > 0",
+                           arguments: [into, into, id])
+            try db.execute(sql: "UPDATE postings SET amount = ?, amount_base = ? WHERE entry_id = ? AND account_id IS NOT NULL AND amount < 0",
+                           arguments: [-out, -out, id])
+            let fx = out - into   // the cent the two sides differ by
+            try db.execute(sql: """
+                INSERT INTO postings (id,entry_id,account_id,category_id,amount,currency,amount_base,exchange_rate,sort_order)
+                VALUES (?,?,NULL,?,?,?,?,1,2)
+                """, arguments: ["\(id)-fx", id, sys.fx, fx, ccy, fx])
+            try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [id])
+            for a in ["\(ledger)-1", "\(ledger)-2"] { try Entries.recomputeAccountFromPostings(db, a) }
+        }
+        return id
+    }
+
+    func test_an_old_yen_transfer_saved_with_cents_survives_a_date_edit_unchanged() throws {
+        let q = try db()
+        let id = try storedYenApart(q, "jpy", 1000.49, 1000.5)
+        try apply(q, "updateTransfer", ["id": .string(id), "patch": .object(["date": .string("2026-05-02")])])
+        XCTAssertEqual(try lastTransfer(q).amounts, [-1000.49, 1000.5])
+        let e = try q.read { try Row.fetchOne($0, sql: "SELECT date FROM entries WHERE id = ?", arguments: [id])! }
+        XCTAssertEqual(e["date"] as String, "2026-05-02")
+    }
+
+    func test_an_old_yen_transfer_saved_with_cents_does_not_block_a_change_of_its_ledgers_base_currency() throws {
+        let q = try db()
+        try apply(q, "setExchangeRate", ["date": .string("2026-04-01"), "currency": .string("EUR"), "rate": .double(1.087)])
+        try storedYenApart(q, "jpy", 1000.49, 1000.5)
+        try apply(q, "changeLedgerBase", ["ledgerId": .string("jpy"), "newBase": .string("EUR")])
+        XCTAssertEqual(try q.read { try String.fetchOne($0, sql: "SELECT base_currency FROM ledgers WHERE id = ?", arguments: ["jpy"]) },
+                       "EUR")
+        XCTAssertEqual(try lastTransfer(q).amounts, [-1000.49, 1000.5])
+    }
+
+    func test_editing_an_amount_of_an_old_yen_transfer_saved_with_cents_repairs_it() throws {
+        let q = try db()
+        let id = try storedYenApart(q, "jpy", 1000.49, 1000.5)
+        try apply(q, "updateTransfer", ["id": .string(id), "patch": .object(["fromAmount": .double(2000)])])
+        XCTAssertEqual(try lastTransfer(q).amounts, [-2000, 2000])
+        XCTAssertEqual(try legs(q, id).count, 2)
+    }
+
+    /// A pre-#926 yen transfer stored BELOW one yen: both legs at the cent,
+    /// which the yen's precision rounds to 0. Built by posting a whole-yen
+    /// transfer and rewriting its legs, since no write path saves this now.
+    @discardableResult
+    private func storedYenBelowOne(_ q: DatabaseQueue, _ ledger: String, _ amount: Double) throws -> String {
+        try transfer(q, ledger, 5)
+        let id = try lastTransfer(q).id
+        try q.write { db in
+            try db.execute(sql: "UPDATE entries SET sealed = 0 WHERE id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount = ?, amount_base = ? WHERE entry_id = ? AND account_id IS NOT NULL AND amount > 0",
+                           arguments: [amount, amount, id])
+            try db.execute(sql: "UPDATE postings SET amount = ?, amount_base = ? WHERE entry_id = ? AND account_id IS NOT NULL AND amount < 0",
+                           arguments: [-amount, -amount, id])
+            try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [id])
+            for a in ["\(ledger)-1", "\(ledger)-2"] { try Entries.recomputeAccountFromPostings(db, a) }
+        }
+        return id
+    }
+
+    func test_a_legacy_yen_transfer_stored_below_one_yen_survives_a_date_edit_and_a_base_change() throws {
+        // Its amount rounds to 0 yen, so the zero-amount check would refuse the
+        // rebuild of a transfer nobody is editing (#936 review round 1).
+        let q = try db()
+        try apply(q, "setExchangeRate", ["date": .string("2026-04-01"), "currency": .string("EUR"), "rate": .double(1.087)])
+        let id = try storedYenBelowOne(q, "jpy", 0.01)
+        try apply(q, "updateTransfer", ["id": .string(id), "patch": .object(["date": .string("2026-05-02")])])
+        XCTAssertEqual(try lastTransfer(q).amounts, [-0.01, 0.01])
+        try apply(q, "changeLedgerBase", ["ledgerId": .string("jpy"), "newBase": .string("EUR")])
+        XCTAssertEqual(try q.read { try String.fetchOne($0, sql: "SELECT base_currency FROM ledgers WHERE id = ?", arguments: ["jpy"]) },
+                       "EUR")
+        XCTAssertEqual(try lastTransfer(q).amounts, [-0.01, 0.01])
+    }
+
+    func test_a_write_that_sets_a_zero_leg_is_still_refused() throws {
+        let q = try db()
+        let id = try storedYenBelowOne(q, "jpy", 0.01)
+        // Amounts the write sets, not the stored ones: not carried, so still judged.
+        XCTAssertEqual(errorCode {
+            try q.write { db in
+                var p = Entries.EntryPatch()
+                p.legs = .set([.account(Entries.AccountLeg(accountId: "jpy-1", amount: -0.4)),
+                               .account(Entries.AccountLeg(accountId: "jpy-2", amount: 0.4))])
+                _ = try Entries.rebuildEntry(db, id, p)
+            }
+        }, "error.transfer.amountGt0")
+        XCTAssertEqual(try lastTransfer(q).amounts, [-0.01, 0.01])
     }
 }

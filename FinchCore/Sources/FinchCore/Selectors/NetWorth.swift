@@ -83,7 +83,7 @@ extension Selectors {
     /// conversion a ¥1,000,000 account added a million to a USD ledger's net worth.
     public static func netWorthByMonth(_ txns: [Tx], _ accounts: [AccountRow], _ ledgerId: String,
                                        _ endMonth: String, _ n: Int,
-                                       _ toBase: ToBase) -> [MonthlyPoint] {
+                                       _ toBase: ToBase, _ currency: String = "USD") -> [MonthlyPoint] {
         if endMonth.isEmpty { return [] }
         let months = monthsBack(endMonth, n)
         let total = netWorthAccounts(accounts, ledgerId).reduce(0.0) { $0 + toBase($1.balance, $1.currency) }
@@ -94,7 +94,7 @@ extension Selectors {
         var i = 0
         return months.map { mo in
             while i < sorted.count && String(sorted[i].date.prefix(7)) <= mo { bal += sorted[i].amount; i += 1 }
-            return MonthlyPoint(m: monthLabels[(Int(mo.suffix(2)) ?? 1) - 1], v: r2(bal))
+            return MonthlyPoint(m: monthLabels[(Int(mo.suffix(2)) ?? 1) - 1], v: Currencies.roundToMinorUnits(bal, for: currency))
         }
     }
 
@@ -102,10 +102,11 @@ extension Selectors {
 
     public static func netWorthExplained(_ txns: [Tx], _ accounts: [AccountRow], _ ledgerId: String,
                                          _ endMonth: String, _ n: Int,
-                                         _ toBase: ToBase = { a, _ in a }) -> [NetWorthExplained] {
+                                         _ toBase: ToBase = { a, _ in a },
+                                         _ currency: String = "USD") -> [NetWorthExplained] {
         if endMonth.isEmpty { return [] }
         let months = monthsBack(endMonth, n)
-        let series = netWorthByMonth(txns, accounts, ledgerId, endMonth, n + 1, toBase)
+        let series = netWorthByMonth(txns, accounts, ledgerId, endMonth, n + 1, toBase, currency)
         let extendedMonths = monthsBack(endMonth, n + 1)
         var deltas: [String: Double] = [:]
         var i = 1
@@ -128,10 +129,10 @@ extension Selectors {
             }
             let expense = expensePositive - refundPositive
             let net = deltas[m] ?? 0
-            let fx = r2(net - income + expense - adjustment - interledger)
+            let fx = Currencies.roundToMinorUnits(net - income + expense - adjustment - interledger, for: currency)
             return NetWorthExplained(m: m, income: Currencies.roundSum(income), expense: Currencies.roundSum(expense),
                                      adjustment: Currencies.roundSum(adjustment), interledger: Currencies.roundSum(interledger),
-                                     fx: fx, net: r2(net))
+                                     fx: fx, net: Currencies.roundToMinorUnits(net, for: currency))
         }
     }
 
@@ -153,7 +154,8 @@ extension Selectors {
     // MARK: netWorthByAccountType
 
     public static func netWorthByAccountType(_ accounts: [AccountRow], _ ledgerId: String,
-                                             _ toBase: ToBase = { a, _ in a }) -> [AccountTypeBalance] {
+                                             _ toBase: ToBase = { a, _ in a },
+                                             _ currency: String = "USD") -> [AccountTypeBalance] {
         var byType: [String: Double] = [:]
         for a in accounts {
             if a.ledgerId != ledgerId { continue }
@@ -162,7 +164,7 @@ extension Selectors {
             byType[a.type ?? "", default: 0] += toBase(a.balance, a.currency)
         }
         let order = ["cash", "savings", "investment", "credit_card", "fx", "virtual"]
-        return order.map { AccountTypeBalance(type: $0, balance: r2(byType[$0] ?? 0)) }
+        return order.map { AccountTypeBalance(type: $0, balance: Currencies.roundToMinorUnits(byType[$0] ?? 0, for: currency)) }
     }
 
     // MARK: selectTransfers

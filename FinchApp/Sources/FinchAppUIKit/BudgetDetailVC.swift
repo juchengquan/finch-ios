@@ -180,7 +180,7 @@ final class BudgetDetailVC: UIViewController {
 
             switch id {
             case Self.progressID:
-                let p = Selectors.budgetProgress(budget, self.store.txns, self.store.budgetToday, self.store.categoryNodes)
+                let p = Selectors.budgetProgress(budget, self.store.txns, self.store.budgetToday, self.store.categoryNodes, currency: self.store.baseCurrency)
                 cell.contentConfiguration = UIHostingConfiguration {
                     BudgetProgressBlock(store: self.store, budget: budget, progress: p)
                 }
@@ -335,7 +335,7 @@ final class BudgetDetailVC: UIViewController {
 
     private func cycleHistory() -> [Selectors.BudgetCyclePoint] {
         guard let budget else { return [] }
-        return Selectors.budgetCycleHistory(budget, store.txns, store.budgetToday, store.categoryNodes)
+        return Selectors.budgetCycleHistory(budget, store.txns, store.budgetToday, store.categoryNodes, currency: store.baseCurrency)
     }
 
     /// The selected past cycle, if the tapped bar still exists after reprojection.

@@ -70,7 +70,8 @@ extension FinchStore {
                 accountMoney: { [unowned self] amount, currency in
                     self.displayMoney(self.toBase(amount, from: currency, ledgerBase: s.ledger.base), forLedger: id)
                 },
-                fxConvert: { [unowned self] in self.fxConvert($0, from: $1, to: $2, on: $3) })
+                fxConvert: { [unowned self] in self.fxConvert($0, from: $1, to: $2, on: $3) },
+                currency: s.ledger.base)
         }
     }
 }

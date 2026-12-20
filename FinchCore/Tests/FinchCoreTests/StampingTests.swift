@@ -68,6 +68,11 @@ final class StampingTests: XCTestCase {
         try Migrations.runAll(on: q)
         try preContract(q, "2026-08-12T01:00:00Z")
         try webMade(q)
+        // A current file already carries the balance trigger as a later contract
+        // step leaves it; a real pre-contract file has the baseline one. Drop it
+        // so the frozen list recreates it as the baseline had it, and the
+        // baseline upgrade's shape check sees what it would see on a real file.
+        try q.write { try $0.execute(sql: "DROP TRIGGER tr_post_balance") }
         try Migrations.runFrozen(on: q)
         XCTAssertEqual(try metadata(q)?["schema_version"], Schema.frozenVersion)
         try Migrations.runAll(on: q)

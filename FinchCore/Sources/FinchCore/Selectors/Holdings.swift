@@ -27,37 +27,39 @@ extension Selectors {
     /// Live market value of one position (own currency). Nil when no price logged.
     public static func holdingValue(_ h: Holding) -> Double? {
         guard let price = h.lastPrice else { return nil }
-        return r2(h.shares * price)
+        return Currencies.roundToMinorUnits(h.shares * price, for: h.currency)
     }
 
     /// Unrealized gain/loss on one position (value − costBasis). Nil when no price.
     public static func holdingGainLoss(_ h: Holding) -> Double? {
         guard let v = holdingValue(h) else { return nil }
-        return r2(v - h.costBasis)
+        return Currencies.roundToMinorUnits(v - h.costBasis, for: h.currency)
     }
 
     /// Sum of holding values for `accountId` (account currency); priced positions
     /// use value, unpriced ones fall back to cost basis.
-    public static func holdingsValueForAccount(_ holdings: [Holding], _ accountId: String) -> Double {
+    public static func holdingsValueForAccount(_ holdings: [Holding], _ accountId: String,
+                                               currency: String = "USD") -> Double {
         var total = 0.0
         for h in holdings where h.accountId == accountId {
             total += holdingValue(h) ?? h.costBasis
         }
-        return r2(total)
+        return Currencies.roundToMinorUnits(total, for: currency)
     }
 
     /// Total value of an investment account: cash + holdings value. Non-investment
     /// accounts return the cash balance unchanged (account currency).
     public static func investmentAccountTotal(_ account: AccountRow, _ holdings: [Holding]) -> Double {
         if account.type != "investment" { return account.balance }
-        return Currencies.roundToMinorUnits(account.balance + holdingsValueForAccount(holdings, account.id), for: account.currency ?? "")
+        return Currencies.roundToMinorUnits(account.balance + holdingsValueForAccount(holdings, account.id, currency: account.currency ?? ""), for: account.currency ?? "")
     }
 
     /// Unrealized FX gain/loss on one account, in ledger base.
     ///   cost basis    = openingBalanceBase + Σ amount_base of confirmed txns
     ///   current value = toBase(currentBalance, accountCurrency)
     public static func unrealizedFx(_ account: AccountRow, _ txns: [Tx],
-                                    _ toBase: ToBase = { a, _ in a }) -> Double {
+                                    _ toBase: ToBase = { a, _ in a },
+                                    currency: String = "USD") -> Double {
         let currentValueBase = toBase(account.balance, account.currency)
         var costBasis = account.openingBalanceBase ?? 0
         for t in txns {
@@ -66,6 +68,6 @@ extension Selectors {
             if (t.pending ?? false) { continue }
             costBasis += t.amount
         }
-        return r2(currentValueBase - costBasis)
+        return Currencies.roundToMinorUnits(currentValueBase - costBasis, for: currency)
     }
 }

@@ -537,7 +537,8 @@ public enum Selectors {
     }
 
     public static func budgetProgress(_ budget: BudgetRow, _ txns: [Tx], _ today: String,
-                                      _ categories: [CategoryNode] = []) -> BudgetProgress {
+                                      _ categories: [CategoryNode] = [],
+                                      currency: String = "USD") -> BudgetProgress {
         let win = cycleWindow(budget.frequency, budget.startDate, today, budget.endDate, budget.isRecurring, budget.startTime)
         let accountSet = budget.accountIds.isEmpty ? nil : Set(budget.accountIds)
         let matchSet = categories.isEmpty ? Set(budget.categoryIds) : expandDescendants(budget.categoryIds, categories)
@@ -555,9 +556,9 @@ public enum Selectors {
         var used = incomeUnscoped ? seed : seed + usedInWindow(budget, txns, matchSet, accountSet,
                                                                from: win.from, to: win.to,
                                                                fromTime: win.fromTime, toTime: win.toTime)
-        let base = r2(budget.amount + (budget.type == "expense" ? budget.carryForward : 0))
+        let base = Currencies.roundToMinorUnits(budget.amount + (budget.type == "expense" ? budget.carryForward : 0), for: currency)
         used = Currencies.roundSum(used)
-        let remaining = r2(base - used)
+        let remaining = Currencies.roundToMinorUnits(base - used, for: currency)
         let pct = base != 0 ? Int((used / base * 100).rounded()) : 0
         let over = budget.type == "expense" && used > base
         return BudgetProgress(from: win.from, to: win.to, base: base, used: used, remaining: remaining, pct: pct, over: over)

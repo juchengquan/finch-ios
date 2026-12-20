@@ -52,9 +52,9 @@ final class SelectorParityTests: XCTestCase {
     }
 
     func test_budgetProgress() throws {
-        struct F: Decodable { let expected: BudgetProgress; let input: I; struct I: Decodable { let budget: BudgetRow; let txns: [Tx]; let today: String; let categories: [CategoryNode]? } }
+        struct F: Decodable { let expected: BudgetProgress; let input: I; struct I: Decodable { let budget: BudgetRow; let txns: [Tx]; let today: String; let categories: [CategoryNode]?; let currency: String? } }
         for (name, f) in try load("budgetProgress", F.self) {
-            let got = Selectors.budgetProgress(f.input.budget, f.input.txns, f.input.today, f.input.categories ?? [])
+            let got = Selectors.budgetProgress(f.input.budget, f.input.txns, f.input.today, f.input.categories ?? [], currency: f.input.currency ?? "USD")
             XCTAssertEqual(got, f.expected, name)
         }
     }
@@ -174,17 +174,17 @@ final class SelectorParityTests: XCTestCase {
 
     func test_netWorthByMonth() throws {
         struct F: Decodable { let expected: [MonthlyPoint]; let input: I
-            struct I: Decodable { let txns: [Tx]; let accounts: [AccountRow]; let ledgerId: String; let endMonth: String; let n: Int } }
+            struct I: Decodable { let txns: [Tx]; let accounts: [AccountRow]; let ledgerId: String; let endMonth: String; let n: Int; let currency: String? } }
         for (name, f) in try load("netWorthByMonth", F.self) {
-            XCTAssertEqual(Selectors.netWorthByMonth(f.input.txns, f.input.accounts, f.input.ledgerId, f.input.endMonth, f.input.n, { a, _ in a }), f.expected, name)
+            XCTAssertEqual(Selectors.netWorthByMonth(f.input.txns, f.input.accounts, f.input.ledgerId, f.input.endMonth, f.input.n, { a, _ in a }, f.input.currency ?? "USD"), f.expected, name)
         }
     }
 
     func test_netWorthExplained() throws {
         struct F: Decodable { let expected: [NetWorthExplained]; let input: I
-            struct I: Decodable { let txns: [Tx]; let accounts: [AccountRow]; let ledgerId: String; let endMonth: String; let n: Int } }
+            struct I: Decodable { let txns: [Tx]; let accounts: [AccountRow]; let ledgerId: String; let endMonth: String; let n: Int; let currency: String? } }
         for (name, f) in try load("netWorthExplained", F.self) {
-            XCTAssertEqual(Selectors.netWorthExplained(f.input.txns, f.input.accounts, f.input.ledgerId, f.input.endMonth, f.input.n), f.expected, name)
+            XCTAssertEqual(Selectors.netWorthExplained(f.input.txns, f.input.accounts, f.input.ledgerId, f.input.endMonth, f.input.n, { a, _ in a }, f.input.currency ?? "USD"), f.expected, name)
         }
     }
 
@@ -206,9 +206,9 @@ final class SelectorParityTests: XCTestCase {
 
     func test_netWorthByAccountType() throws {
         struct F: Decodable { let expected: [AccountTypeBalance]; let input: I
-            struct I: Decodable { let accounts: [AccountRow]; let ledgerId: String } }
+            struct I: Decodable { let accounts: [AccountRow]; let ledgerId: String; let currency: String? } }
         for (name, f) in try load("netWorthByAccountType", F.self) {
-            XCTAssertEqual(Selectors.netWorthByAccountType(f.input.accounts, f.input.ledgerId), f.expected, name)
+            XCTAssertEqual(Selectors.netWorthByAccountType(f.input.accounts, f.input.ledgerId, { a, _ in a }, f.input.currency ?? "USD"), f.expected, name)
         }
     }
 
@@ -224,9 +224,9 @@ final class SelectorParityTests: XCTestCase {
 
     func test_monthForecast() throws {
         struct F: Decodable { let expected: MonthForecast?; let input: I
-            struct I: Decodable { let txns: [Tx]; let scheduled: [ScheduledTemplate]; let ledgerId: String; let month: String; let today: String } }
+            struct I: Decodable { let txns: [Tx]; let scheduled: [ScheduledTemplate]; let ledgerId: String; let month: String; let today: String; let currency: String? } }
         for (name, f) in try load("monthForecast", F.self) {
-            XCTAssertEqual(Selectors.monthForecast(f.input.txns, f.input.scheduled, f.input.ledgerId, f.input.month, f.input.today), f.expected, name)
+            XCTAssertEqual(Selectors.monthForecast(f.input.txns, f.input.scheduled, f.input.ledgerId, f.input.month, f.input.today, currency: f.input.currency ?? "USD"), f.expected, name)
         }
     }
 
@@ -264,9 +264,9 @@ final class SelectorParityTests: XCTestCase {
 
     func test_holdingsValueForAccount() throws {
         struct F: Decodable { let expected: Double; let input: I
-            struct I: Decodable { let holdings: [Holding]; let accountId: String } }
+            struct I: Decodable { let holdings: [Holding]; let accountId: String; let currency: String? } }
         for (name, f) in try load("holdingsValueForAccount", F.self) {
-            XCTAssertEqual(Selectors.holdingsValueForAccount(f.input.holdings, f.input.accountId), f.expected, name)
+            XCTAssertEqual(Selectors.holdingsValueForAccount(f.input.holdings, f.input.accountId, currency: f.input.currency ?? "USD"), f.expected, name)
         }
     }
 
@@ -280,9 +280,9 @@ final class SelectorParityTests: XCTestCase {
 
     func test_unrealizedFx() throws {
         struct F: Decodable { let expected: Double; let input: I
-            struct I: Decodable { let account: AccountRow; let txns: [Tx] } }
+            struct I: Decodable { let account: AccountRow; let txns: [Tx]; let currency: String? } }
         for (name, f) in try load("unrealizedFx", F.self) {
-            XCTAssertEqual(Selectors.unrealizedFx(f.input.account, f.input.txns), f.expected, name)
+            XCTAssertEqual(Selectors.unrealizedFx(f.input.account, f.input.txns, { a, _ in a }, currency: f.input.currency ?? "USD"), f.expected, name)
         }
     }
 

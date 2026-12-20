@@ -39,6 +39,10 @@ final class MigrationsTests: XCTestCase {
     func test_counterpartiesRebuild_dropsLedgerId_keepsRows() throws {
         let dbQueue = try DatabaseQueue()
         try Migrations.runAll(on: dbQueue)
+        // The frozen list runs only on a file from before the contract, so
+        // pretend this one is: re-converge it to the baseline and lower the
+        // metadata BEFORE regressing the table by hand.
+        try dbQueue.makePreContract()
         // Regress the table to its pre-#533 per-ledger shape (as an old install
         // would have it), then re-run the migrator — only the guarded rebuild
         // has observable work left to do.
@@ -61,7 +65,6 @@ final class MigrationsTests: XCTestCase {
             // Forget the migration record so the migrator replays it.
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2026-07-23-counterparties-global'")
         }
-        try dbQueue.makePreContract()   // the frozen list runs only on a file from before the contract
         try Migrations.runAll(on: dbQueue)
         try dbQueue.read { db in
             let cols = try Row.fetchAll(db, sql: "PRAGMA table_info(counterparties)").map { $0["name"] as String }

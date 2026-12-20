@@ -208,7 +208,8 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
             // to the display currency exactly as the account screen's figures are, and
             // masks it in privacy mode like every other alert's amount.
             accounts: store.accounts, accountMoney: { store.displayMoney($0, from: $1) },
-            fxConvert: { store.fxConvert($0, from: $1, to: $2, on: $3) })
+            fxConvert: { store.fxConvert($0, from: $1, to: $2, on: $3) },
+            currency: store.baseCurrency)
             + (await plansForOtherLedgers(store))
 
         let pending = Set(await center.pendingNotificationRequests().map(\.identifier))

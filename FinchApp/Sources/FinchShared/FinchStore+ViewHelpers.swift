@@ -524,7 +524,7 @@ extension FinchStore {
     /// currency — the Budgets-page analogue of Accounts' `subtotalDisplay`.
     public func budgetSubtotalDisplay(for group: String) -> String {
         displayMoneyBase(budgets(in: group).reduce(0.0) {
-            $0 + Selectors.budgetProgress($1, txns, budgetToday, categoryNodes).base
+            $0 + Selectors.budgetProgress($1, txns, budgetToday, categoryNodes, currency: baseCurrency).base
         })
     }
     /// Ledger-wide budget health for the Budgets summary card — spend totals with
@@ -532,7 +532,7 @@ extension FinchStore {
     /// card formats via the privacy-aware displayMoneyBase.
     var budgetSummary: BudgetSummary {
         BudgetSummary.compute(budgets) { b in
-            let p = Selectors.budgetProgress(b, txns, budgetToday, categoryNodes)
+            let p = Selectors.budgetProgress(b, txns, budgetToday, categoryNodes, currency: baseCurrency)
             return (p.used, p.base, p.over)
         }
     }

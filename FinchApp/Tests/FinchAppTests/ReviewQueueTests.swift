@@ -175,6 +175,12 @@ final class ReviewQueueTests: XCTestCase {
         try Migrations.runAll(on: q)
         // An older iOS build's bookkeeping: every migration but the clear, and, like every
         // file from then, no contract_version.
+        // It also has the baseline's shape: a file this build made carries the objects
+        // later steps add, and the baseline upgrade only creates what a file lacks, so
+        // it would refuse this one.
+        if let baseline = Schema.baselineVersion {
+            _ = try LoweredRecovery.reconverge(q, to: baseline)
+        }
         try q.write { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = '2026-11-02-review-backlog'")
             try db.execute(sql: "UPDATE db_metadata SET contract_version = NULL, min_reader_version = NULL, schema_version = ?",

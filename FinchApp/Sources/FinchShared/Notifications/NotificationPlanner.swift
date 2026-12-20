@@ -86,7 +86,8 @@ public enum NotificationPlanner {
         enabled: Set<NotificationKind>, money: (Double) -> String, recentLimit: Int = 50,
         deliveryHour: Int = 9, calendar: Calendar? = nil,
         accounts: [AccountRow] = [], accountMoney: ((Double, String?) -> String)? = nil,
-        fxConvert: ((Double, String, String, String) -> Double?)? = nil
+        fxConvert: ((Double, String, String, String) -> Double?)? = nil,
+        currency: String = "USD"
     ) -> [PlannedNotification] {
         // Gregorian, like the day strings (see `deliverAt`); `AppDate` is internal, so
         // the default can't be written in this public signature.
@@ -96,7 +97,7 @@ public enum NotificationPlanner {
         if enabled.contains(.budgetWarning) {
             for b in budgets {
                 // Budget cycles follow the wall clock, not the data — see FinchStore.budgetToday.
-                let p = Selectors.budgetProgress(b, txns, wallToday, categories)
+                let p = Selectors.budgetProgress(b, txns, wallToday, categories, currency: currency)
                 if Double(p.pct) >= b.warningPct {
                     // Pre-formatted so the localized string carries NO literal `%`.
                     // A bare `%` beside interpolation must round-trip as `%%` through

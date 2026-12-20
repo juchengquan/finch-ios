@@ -21,14 +21,14 @@ public enum WidgetSnapshotWriter {
         let nw = shown(WidgetSnapshot.netWorth(store.accounts) { store.baseAmount($0, from: $1) })
         // budgetToday (the wall clock), like the per-budget items below: the data-
         // anchored `today` showed last month's figure on the 1st.
-        let pct = WidgetSnapshot.budgetUsedPct(store.budgets, store.txns, store.budgetToday, store.categoryNodes)
+        let pct = WidgetSnapshot.budgetUsedPct(store.budgets, store.txns, store.budgetToday, store.categoryNodes, currency: base)
         let weekly = shown(Selectors.spentThisWeek(store.txns, store.activeLedgerId, store.wallToday))
         let stamp = ISO8601DateFormatter().string(from: Date())
         let accts = store.accounts.map {
             AccountSnapshotItem(id: $0.id, name: $0.name ?? "Account", balance: $0.balance, currency: $0.currency ?? base)
         }
         let buds = store.budgets.map {
-            BudgetSnapshotItem(id: $0.id, name: $0.name, usedPct: Selectors.budgetProgress($0, store.txns, store.budgetToday, store.categoryNodes).pct)
+            BudgetSnapshotItem(id: $0.id, name: $0.name, usedPct: Selectors.budgetProgress($0, store.txns, store.budgetToday, store.categoryNodes, currency: base).pct)
         }
         return WidgetSnapshot(netWorth: nw, currency: canConvert ? display : base,
                               budgetUsedPct: pct, weeklySpent: weekly, generatedAt: stamp,

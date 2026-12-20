@@ -23,13 +23,16 @@ import { dirname, join, relative, sep } from 'node:path';
 
 const FINCH_ROOT = join(import.meta.dir, '..', '..');
 
-/** Each tree finch owns, and where it lands in finch-ios. */
-const SOURCES: { from: string; to: string }[] = [
-  { from: 'contract', to: 'contract' },
-  { from: 'ios/FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift',
+/** Each tree finch owns, and where it lands in finch-ios. `exclude` keeps a
+ *  subtree of `contract/` out of finch-ios's contract copy: the parity and
+ *  round-trip fixtures live under contract/fixtures in finch, but in finch-ios
+ *  they are bundled with the test targets, so they travel to those paths. */
+const SOURCES: { from: string; to: string; exclude?: string[] }[] = [
+  { from: 'contract', to: 'contract', exclude: ['fixtures/parity', 'fixtures/roundtrip', 'generated'] },
+  { from: 'contract/fixtures/parity', to: 'FinchCore/Tests/ParityTests/Fixtures' },
+  { from: 'contract/fixtures/roundtrip', to: 'FinchApp/Tests/FinchAppTests/Fixtures/roundtrip' },
+  { from: 'contract/generated/Schema+Generated.swift',
     to: 'FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift' },
-  { from: 'ios/FinchCore/Tests/ParityTests/Fixtures', to: 'FinchCore/Tests/ParityTests/Fixtures' },
-  { from: 'ios/FinchApp/Tests/FinchAppTests/Fixtures/roundtrip', to: 'FinchApp/Tests/FinchAppTests/Fixtures/roundtrip' },
 ];
 
 const MANIFEST = 'contract/SYNCED.json';
@@ -47,11 +50,12 @@ function filesUnder(root: string, base = root): string[] {
 /** Target-relative path -> absolute source path, for every file to carry. */
 function plan(): Map<string, string> {
   const out = new Map<string, string>();
-  for (const { from, to } of SOURCES) {
+  for (const { from, to, exclude = [] } of SOURCES) {
     const src = join(FINCH_ROOT, from);
     if (!existsSync(src)) throw new Error(`missing source: ${from}`);
     for (const rel of filesUnder(src)) {
       if (rel.endsWith('.DS_Store') || rel === MANIFEST) continue;
+      if (exclude.some((e) => rel === e || rel.startsWith(`${e}/`))) continue;
       out.set(posix(join(to, rel)), join(src, rel));
     }
   }

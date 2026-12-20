@@ -1,9 +1,9 @@
 {
-  "finch_commit": "0b14181d7cd4bef399ed5fc92b4880ff700605a5",
+  "finch_commit": "90151a22f85c50a07dcb4c747ebdb18c3255a058",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "cb16ad571f48859b0c4f5c76dc7c095053bf43acb19f02d4f726c03405949548",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "2db4330baa08d0ca7131d002f2838ac22e97e78c2c4d6a8164358c59224e8c54",
-    "FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift": "8723aaa7231ebbe796602e67dd69ef8d2a5c7c25934c069c62245806179bb7cc",
+    "FinchCore/Sources/FinchCore/Storage/Schema+Generated.swift": "32be430e402403c0383e68b17033a7389ab84750235e985d38db64b23dedf41b",
     "FinchCore/Tests/ParityTests/Fixtures/audit/balance-drift.sqlite3": "505bfac0b6e08a6de27aa24338d72c29d9948f8678293fc0583c50406fc66916",
     "FinchCore/Tests/ParityTests/Fixtures/audit/balance-drift__corrupt.json": "c208bcc8fbf30596477e254e650337436dbe56ea2b92ff77f48455282e93accf",
     "FinchCore/Tests/ParityTests/Fixtures/audit/base-identity.sqlite3": "ecafcc558af1b8cf3688169631aead1a07c23fb295704ab06f3b59271958661c",
@@ -132,7 +132,7 @@
     "FinchCore/Tests/ParityTests/Fixtures/selectors/weeklyDigest/weeklyDigest__split-tender-biggest.json": "527ba709fdd0ce997414b6e33d1f26e3a91f77adb34ed7638d25af163270f750",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/whatIfBaseline/whatIfBaseline__ios-rows.json": "1e16ba77dfd381e6af551cad20432d7abadd65db0ef686980f7314d8e0d9a33a",
     "FinchCore/Tests/ParityTests/Fixtures/writeparity/sequence.json": "ddd328c4549d892113efff36d9dbebbcc9f3c09919f10e1890c442963d13304f",
-    "contract/README.md": "68de3a9d0ee44822cb25ea2f42ada26f65d75f3eedfe849c287e23baa4d79d3c",
+    "contract/README.md": "c216525f459c5fec951f62a7980997fca3b582832501931f9cfa938029ece1dc",
     "contract/baseline.sql": "41b7bca0ac61e8cd962361427b1c997dc3cbbcf10a14ed44b9c857cca09fd110",
     "contract/fixtures/canonical-json.json": "7b5a508ad00f75054fac75aa92efeaa9a9712b58eec0c1a7b34e051bdfb6f222",
     "contract/fixtures/count-keys.json": "e3c9798e15f734f51bd66da11f508c6f7821e5f852a235b7615bb232cdae6310",
@@ -210,7 +210,7 @@
     "contract/fixtures/web-era/web-2026-06-14-per-ledger-merchants.sqlite3": "af79889dad96ebe1eb728a5bb7e99ce9ab436d378460f7c322e4d44bb88d3925",
     "contract/known-extras.json": "2742b49ec132b35fea45b81f023576ae2fb6bad9087583bd8feb73da8f6e6d2d",
     "contract/pack-format.md": "9ffb7934a402fbabae124e0aa988db92a1577f171d36377bb8628a1754db6b78",
-    "contract/schema.sql": "72840cb3f65e6fe31caedd982a06f1363507d78ed26a7ba8ab30bee321e34c5a",
+    "contract/schema.sql": "8fe12552995226ece49ce6d270d5e47613068bc5e621fce886e5cb34509cd567",
     "contract/steps/20261216T000000Z/README.md": "6e3014e34446d6b93618bbd47b02f91f9c7d833bce8cef0829eb243572f7427a",
     "contract/steps/20261216T000000Z/fixture/after.dump": "ff3dc267beb3b0b2c3911aa1b832554b80a9307e6edfa7e31dcece6e9a054487",
     "contract/steps/20261216T000000Z/fixture/before.sql": "a97ebfd12d98fb66a314bad3721483e3e39f687be200e9ca6dd7859b70f9af45",
@@ -223,8 +223,8 @@
     "contract/steps/20261220T000000Z/step.json": "99045df4e69b340b3cf0f67db65f4a07f3dd4dd342fdaf195a7a863f29e07db7",
     "contract/steps/20261220T000000Z/up.sql": "6fb469a4a765922277161bdd6caec8d5ab995bc39451f7d3301000214589bd19",
     "contract/steps/README.md": "5ea72f64307a8cae8b60986947ea17715434f966e31c2819eee51c2b5f7e603a",
-    "contract/tools/generate.ts": "bf53e4ca6911c59289292665e404591792fad4c6b15ceac2180951783b3462d6",
-    "contract/tools/sync-ios.ts": "b51f6dc395083b658ed4c55929c14bb7cfc544ea4ffc240d23962c980caebcba",
+    "contract/tools/generate.ts": "dd3f32072574c8dbf5e80d103a8b5ac07490293fcf07853c2b989cc5e445829d",
+    "contract/tools/sync-ios.ts": "dcdd8a3f37937a04fbeceef5c48e11caf9851aeaa5fce2610890141d7fa4e1a6",
     "contract/versions.json": "b014a406449584d3a5eb6efa1ad9741e697c9c9fa36d0196afc5845907786f19"
   }
 }

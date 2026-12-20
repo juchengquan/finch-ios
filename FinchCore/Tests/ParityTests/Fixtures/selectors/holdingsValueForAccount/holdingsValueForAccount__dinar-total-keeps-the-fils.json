@@ -1,0 +1,24 @@
+{
+  "name": "dinar-total-keeps-the-fils",
+  "selector": "holdingsValueForAccount",
+  "input": {
+    "holdings": [
+      {
+        "id": "h1",
+        "ledgerId": "personal",
+        "accountId": "a1",
+        "symbol": "AAPL",
+        "name": null,
+        "shares": 1,
+        "costBasis": 0.0004,
+        "currency": "BHD",
+        "lastPrice": 1.234,
+        "lastPriceDate": null,
+        "notes": null
+      }
+    ],
+    "accountId": "a1",
+    "currency": "BHD"
+  },
+  "expected": 1.234
+}

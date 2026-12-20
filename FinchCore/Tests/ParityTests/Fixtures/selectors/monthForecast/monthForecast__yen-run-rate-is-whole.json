@@ -1,0 +1,33 @@
+{
+  "name": "yen-run-rate-is-whole",
+  "selector": "monthForecast",
+  "input": {
+    "txns": [
+      {
+        "id": "t1",
+        "merchant": "m",
+        "category": "food",
+        "amount": -1,
+        "account": "a1",
+        "date": "2026-05-02",
+        "pending": false,
+        "ledgerId": "personal"
+      }
+    ],
+    "scheduled": [],
+    "ledgerId": "personal",
+    "month": "2026-05",
+    "today": "2026-05-03",
+    "currency": "JPY"
+  },
+  "expected": {
+    "mtdSpent": 1,
+    "unscheduledRest": 9,
+    "scheduledRest": 0,
+    "projected": 10,
+    "daysElapsed": 3,
+    "daysRemaining": 28,
+    "daysInMonth": 31,
+    "dailyRunRate": 0
+  }
+}

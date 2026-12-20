@@ -591,15 +591,16 @@ BEGIN
 END;
 
 -- Cached balance: confirmed-entry account legs move it on INSERT, in the
--- account's own currency — no currency CASE (cf. the old
--- tr_update_account_balance). Edits/deletes recompute explicitly.
+-- account's own currency, kept to that currency's own precision (#935):
+-- three decimals for a 3-decimal currency (the dinar and its siblings), two
+-- otherwise. Edits/deletes recompute explicitly.
 CREATE TRIGGER IF NOT EXISTS tr_post_balance AFTER INSERT ON postings
 FOR EACH ROW WHEN NEW.account_id IS NOT NULL
   AND (SELECT status FROM entries WHERE id = NEW.entry_id) = 'confirmed'
 BEGIN
   UPDATE accounts
-     SET current_balance = ROUND(current_balance + NEW.amount, 2),
-         updated_at = datetime('now')
+     SET current_balance = ROUND(current_balance + NEW.amount, CASE WHEN currency IN ('BHD','IQD','JOD','KWD','LYD','OMR','TND') THEN 3 ELSE 2 END),
+         updated_at = CURRENT_TIMESTAMP
    WHERE id = NEW.account_id;
 END;
 

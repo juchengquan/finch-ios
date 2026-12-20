@@ -1,0 +1,55 @@
+{
+  "name": "yen-by-type",
+  "selector": "netWorthByAccountType",
+  "input": {
+    "accounts": [
+      {
+        "id": "a1",
+        "ledgerId": "personal",
+        "name": "Checking",
+        "type": "cash",
+        "currency": "JPY",
+        "balance": 100.6,
+        "openingBalance": 0,
+        "openingBalanceBase": 0,
+        "groupId": null,
+        "groupName": null,
+        "includeInNetWorth": 1,
+        "isActive": true,
+        "color": null,
+        "sortOrder": 0,
+        "lastReconciledAt": null,
+        "lastReconciledBalance": null,
+        "archivedAt": null
+      }
+    ],
+    "ledgerId": "personal",
+    "currency": "JPY"
+  },
+  "expected": [
+    {
+      "type": "cash",
+      "balance": 101
+    },
+    {
+      "type": "savings",
+      "balance": 0
+    },
+    {
+      "type": "investment",
+      "balance": 0
+    },
+    {
+      "type": "credit_card",
+      "balance": 0
+    },
+    {
+      "type": "fx",
+      "balance": 0
+    },
+    {
+      "type": "virtual",
+      "balance": 0
+    }
+  ]
+}

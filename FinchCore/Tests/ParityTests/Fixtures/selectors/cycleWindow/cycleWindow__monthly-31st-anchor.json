@@ -1,0 +1,14 @@
+{
+  "name": "monthly-31st-anchor",
+  "selector": "cycleWindow",
+  "input": {
+    "frequency": "monthly",
+    "startDate": "2026-01-31",
+    "today": "2026-04-15",
+    "isRecurring": 1
+  },
+  "expected": {
+    "from": "2026-03-31",
+    "to": "2026-04-29"
+  }
+}

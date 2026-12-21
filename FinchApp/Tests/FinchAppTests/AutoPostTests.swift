@@ -49,9 +49,9 @@ final class AutoPostTests: XCTestCase {
 
     // MARK: - The generator call
 
-    /// What a launch runs: today's occurrence, PENDING, dated the real calendar day
-    /// — and none of the 365 earlier ones.
-    func test_launchRun_addsTodayOnly_asPending_onTheWallClockDay() async throws {
+    /// What a launch runs: today's occurrence, CONFIRMED (auto_post = 1), dated the
+    /// real calendar day — and none of the 365 earlier ones.
+    func test_launchRun_addsTodayOnly_asConfirmed_onTheWallClockDay() async throws {
         let store = try await makeStore()
         let id = try createDaily(store, autoPost: true)
         let posted = await store.autoPostDueScheduled()
@@ -60,7 +60,7 @@ final class AutoPostTests: XCTestCase {
         XCTAssertEqual(added.count, 1, "the store reprojected — the row is in txns")
         XCTAssertEqual(added.first?.date, store.wallToday)
         XCTAssertEqual(added.first?.occurrenceDate, store.wallToday)
-        XCTAssertEqual(added.first?.pending, true, "income/expense wait in To confirm")
+        XCTAssertEqual(added.first?.pending, false, "auto_post = 1 books it")
     }
 
     /// Foreground runs after that find nothing, and write nothing.
@@ -80,12 +80,14 @@ final class AutoPostTests: XCTestCase {
         XCTAssertEqual(store.ambientRunCount, runsBefore, "a run that posts nothing fires no write side-effects")
     }
 
-    func test_manualTemplate_isLeftAlone() async throws {
+    /// auto_post = 0 still materializes the due occurrence, as a row waiting in To
+    /// confirm instead of a booked one.
+    func test_manualTemplate_isAddedPending() async throws {
         let store = try await makeStore()
         let id = try createDaily(store, autoPost: false)
         let posted = await store.autoPostDueScheduled()
-        XCTAssertEqual(posted, 0)
-        XCTAssertTrue(rows(store, id).isEmpty)
+        XCTAssertEqual(posted, 1)
+        XCTAssertEqual(rows(store, id).map(\.pending), [true])
     }
 
     func test_transfer_isRecordedConfirmed() async throws {
@@ -108,18 +110,30 @@ final class AutoPostTests: XCTestCase {
 
     // MARK: - "Confirm now" from the notification
 
-    /// Auto-post already added today's row: Confirm now confirms THAT row. It used to
-    /// post, and `resumeOccurrence` — counting the pending row as resolved — would
-    /// have booked tomorrow's occurrence instead.
-    func test_confirmNow_confirmsTheAutoPostedRow_insteadOfPostingAnother() async throws {
+    /// The generator already added today's row as PENDING: Confirm now confirms THAT
+    /// row. It used to post, and `resumeOccurrence` — counting the pending row as
+    /// resolved — would have booked tomorrow's occurrence instead.
+    func test_confirmNow_confirmsThePendingRow_insteadOfPostingAnother() async throws {
         let store = try await makeStore()
-        let id = try createDaily(store, autoPost: true)
+        let id = try createDaily(store, autoPost: false)
         await store.autoPostDueScheduled()
         try NotificationService.confirmNow(templateId: id, occurrence: store.wallToday, store: store)
         let after = rows(store, id)
         XCTAssertEqual(after.count, 1, "no second row")
         XCTAssertEqual(after.first?.pending, false, "the waiting row was confirmed")
         XCTAssertEqual(after.first?.occurrenceDate, store.wallToday)
+    }
+
+    /// auto_post = 1 booked it outright, so there is nothing to confirm: Confirm now
+    /// refuses rather than posting a second row.
+    func test_confirmNow_onAnAlreadyBookedOccurrence_refuses() async throws {
+        let store = try await makeStore()
+        let id = try createDaily(store, autoPost: true)
+        await store.autoPostDueScheduled()
+        XCTAssertThrowsError(try NotificationService.confirmNow(templateId: id, occurrence: store.wallToday, store: store)) {
+            XCTAssertEqual(($0 as? I18nError)?.code, "error.scheduled.alreadyPosted")
+        }
+        XCTAssertEqual(rows(store, id).count, 1)
     }
 
     /// Confirm now got there first (the app was cold-launched by the button): the
@@ -150,9 +164,10 @@ final class AutoPostTests: XCTestCase {
 
     // MARK: - The manual Post
 
-    /// Post on an occurrence auto-post already added — the UIKit list offers Post on
-    /// every occurrence row — is refused instead of opening a sheet for a duplicate.
-    func test_manualPost_onAnAutoPostedOccurrence_isRefused() async throws {
+    /// Post on an occurrence already booked confirmed (auto_post = 1) — the UIKit
+    /// list offers Post on every occurrence row — is refused instead of opening a
+    /// sheet for a duplicate.
+    func test_manualPost_onAConfirmedOccurrence_isRefusedAsPosted() async throws {
         let store = try await makeStore()
         let id = try createDaily(store, autoPost: true)
         await store.autoPostDueScheduled()
@@ -164,16 +179,32 @@ final class AutoPostTests: XCTestCase {
                                 prefill: Binding(get: { prefill }, set: { prefill = $0 }),
                                 errorMessage: Binding(get: { error }, set: { error = $0 }))
         XCTAssertNil(prefill, "no sheet for a duplicate")
-        // The refusal that names the waiting row. Any message at all used to pass,
-        // including "already posted" and "nothing left to post".
+        XCTAssertEqual(error, i18nMessage(I18nError("error.scheduled.alreadyPosted", ["name": t.name, "date": day],
+                                                     "\"\(t.name)\" was already posted for \(day)")))
+        XCTAssertEqual(rows(store, id).count, 1)
+    }
+
+    /// The same refusal for a PENDING row (auto_post = 0) names To confirm instead.
+    func test_manualPost_onAPendingOccurrence_isRefusedAsAwaitingConfirm() async throws {
+        let store = try await makeStore()
+        let id = try createDaily(store, autoPost: false)
+        await store.autoPostDueScheduled()
+        let t = try XCTUnwrap(store.scheduled.first { $0.id == id })
+        let day = try XCTUnwrap(rows(store, id).first?.occurrenceDate)
+        var prefill: PostPrefill?
+        var error: String?
+        ScheduledPoster.postNow(t, occurrence: day, store: store,
+                                prefill: Binding(get: { prefill }, set: { prefill = $0 }),
+                                errorMessage: Binding(get: { error }, set: { error = $0 }))
+        XCTAssertNil(prefill, "no sheet for a duplicate")
         XCTAssertEqual(error, i18nMessage(I18nError("error.scheduled.awaitingConfirm", ["name": t.name, "date": day],
                                                      "\"\(t.name)\" for \(day) is already waiting in To confirm")))
         XCTAssertEqual(rows(store, id).count, 1)
     }
 
-    /// A bare Post (no occurrence in hand) resolves PAST the waiting one, as it always
-    /// has for a pending row — it never re-posts it.
-    func test_bareManualPost_doesNotResolveTheWaitingOccurrence() async throws {
+    /// A bare Post (no occurrence in hand) resolves PAST the one already booked, as
+    /// it always has for a posted row — it never re-posts it.
+    func test_bareManualPost_doesNotResolveThePostedOccurrence() async throws {
         let store = try await makeStore()
         let id = try createDaily(store, autoPost: true)
         try store.apply(.updateScheduled, Args(["id": .string(id), "patch": .object([
@@ -187,7 +218,7 @@ final class AutoPostTests: XCTestCase {
                                 errorMessage: Binding(get: { error }, set: { error = $0 }))
         XCTAssertNil(error)
         XCTAssertEqual(prefill?.occurrence, Selectors.horizonDay(from: store.wallToday, addingDays: 1),
-                       "today's is waiting, so the next one is offered")
+                       "today's is booked, so the next one is offered")
     }
 
     // MARK: - Reminders

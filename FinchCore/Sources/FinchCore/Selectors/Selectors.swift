@@ -409,14 +409,18 @@ public enum Selectors {
     static func addDays(_ d: Date, _ n: Int) -> Date { cal.date(byAdding: .day, value: n, to: d)! }
     // Foundation's month-add clamps the day to the target month (Jan 31 +1mo → Feb 28), matching JS addMonths.
     private static func addMonths(_ d: Date, _ n: Int) -> Date { cal.date(byAdding: .month, value: n, to: d)! }
-    static func advance(_ d: Date, _ frequency: String) -> Date {
+    /// The k-th period boundary from the ORIGINAL anchor (k=0 is the start day).
+    /// Every period is computed from the anchor, never by stepping the last clamped
+    /// date: Jan 31 → Feb 28 → Mar 31, not Mar 28 forever. Mirrors the web's
+    /// `periodEnd` (#1015).
+    static func periodEnd(_ start: Date, _ frequency: String, _ k: Int) -> Date {
         switch frequency {
-        case "daily": return addDays(d, 1)
-        case "weekly": return addDays(d, 7)
-        case "biweekly": return addDays(d, 14)
-        case "quarterly": return addMonths(d, 3)
-        case "yearly": return addMonths(d, 12)
-        default: return addMonths(d, 1)   // monthly
+        case "daily": return addDays(start, k)
+        case "weekly": return addDays(start, k * 7)
+        case "biweekly": return addDays(start, k * 14)
+        case "quarterly": return addMonths(start, k * 3)
+        case "yearly": return addMonths(start, k * 12)
+        default: return addMonths(start, k)   // monthly
         }
     }
 
@@ -439,7 +443,7 @@ public enum Selectors {
             return CycleWindow(from: ymd(start), to: to)
         }
         if now < start {
-            return CycleWindow(from: ymd(start), to: ymd(addDays(advance(start, frequency), -1)))
+            return CycleWindow(from: ymd(start), to: ymd(addDays(periodEnd(start, frequency, 1), -1)))
         }
         // "00:00" IS the untimed behaviour — a cycle running midnight-to-midnight.
         // Treating it as timed would take the branch below and change what `to`
@@ -447,22 +451,22 @@ public enum Selectors {
         // most of them. Normalised here rather than at the write path so no route
         // into the database can bypass it.
         guard let turnover = startTime, !turnover.isEmpty, turnover != "00:00" else {
-            var s = start, e = advance(s, frequency), guardI = 0
-            while e <= now && guardI < 5000 { s = e; e = advance(e, frequency); guardI += 1 }
-            return CycleWindow(from: ymd(s), to: ymd(addDays(e, -1)))
+            var k = 0, e = periodEnd(start, frequency, 1), guardI = 0
+            while e <= now && guardI < 5000 { k += 1; e = periodEnd(start, frequency, k + 1); guardI += 1 }
+            return CycleWindow(from: ymd(periodEnd(start, frequency, k)), to: ymd(addDays(e, -1)))
         }
         // Timed: the turnover is a moment inside the day, so the comparison has to be
         // one too. `today` carries the current time when the caller knows it; without
         // one it reads as midnight, which puts a same-day "now" BEFORE the turnover —
         // the correct reading, since the cycle has not rolled yet.
         let nowStamp = today.count > 10 ? today : "\(today) 00:00"
-        var s = start, e = advance(s, frequency), guardI = 0
+        var k = 0, e = periodEnd(start, frequency, 1), guardI = 0
         while "\(ymd(e)) \(turnover)" <= nowStamp && guardI < 5000 {
-            s = e; e = advance(e, frequency); guardI += 1
+            k += 1; e = periodEnd(start, frequency, k + 1); guardI += 1
         }
         // `to` is the day the cycle STOPS on — the same day the next one starts —
         // and `toTime` is the moment it stops, exclusive.
-        return CycleWindow(from: ymd(s), to: ymd(e), fromTime: turnover, toTime: turnover)
+        return CycleWindow(from: ymd(periodEnd(start, frequency, k)), to: ymd(e), fromTime: turnover, toTime: turnover)
     }
 
     // MARK: budgetProgress

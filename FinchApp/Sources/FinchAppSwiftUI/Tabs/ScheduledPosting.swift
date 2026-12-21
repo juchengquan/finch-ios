@@ -101,9 +101,9 @@ enum ScheduledPoster {
                         prefill: Binding<PostPrefill?>, errorMessage: Binding<String?>) {
         // An occurrence something already posted is not posted again. The SwiftUI
         // calendar only offers Post on upcoming/missed cells, but the UIKit list
-        // offers it on every occurrence row — and with auto-post, "already there,
-        // waiting in To confirm" is the ordinary state of a due one. Posting it
-        // here would book the same occurrence twice.
+        // offers it on every occurrence row — and the generator already materializes
+        // a due one (pending when auto_post = 0, confirmed when 1). Posting it here
+        // would book the same occurrence twice.
         if let pending = Selectors.scheduledPostedMap(store.txns)["\(t.id)|\(occurrence)"] {
             errorMessage.wrappedValue = i18nMessage(pending
                 ? I18nError("error.scheduled.awaitingConfirm", ["name": t.name, "date": occurrence],

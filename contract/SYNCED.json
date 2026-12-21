@@ -1,5 +1,5 @@
 {
-  "finch_commit": "c09cde35737f606e554f42e26dbebd162f0d43d4",
+  "finch_commit": "a30a08855565d83bab32351d2128a1acabdfa3e5",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "cb16ad571f48859b0c4f5c76dc7c095053bf43acb19f02d4f726c03405949548",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "2db4330baa08d0ca7131d002f2838ac22e97e78c2c4d6a8164358c59224e8c54",
@@ -40,6 +40,7 @@
     "FinchCore/Tests/ParityTests/Fixtures/selectors/anomalyScore/anomalyScore__not-anomaly.json": "8f21740dd2e8891f943e60ebef5280e85270b36de9fd23d29f933747878da2c1",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/balanceSeries/balanceSeries__ios-rows.json": "71bef767f52e5fa901cd6a228ef2d7dac61359c1bd358fb2637fc065807ab7dd",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/balanceSeries/balanceSeries__two-txns.json": "2e747472a465d47af3a6600e4d504ef9d83c4705126c5e120f53818de4758e31",
+    "FinchCore/Tests/ParityTests/Fixtures/selectors/budgetCycleHistory/budgetCycleHistory__monthly-31st-anchor.json": "5a31376f34d90eb1966be7824a29d128d5a64b21f12f3a1403140658bab32338",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/budgetProgress/budgetProgress__dinar-budget-keeps-the-fils.json": "e88384d1eae519c99035ef2763a240cf395be3fb5c336159556bd51db33b9761",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/budgetProgress/budgetProgress__ios-rows-account-expense.json": "cf86627913498ea456529df63d18303174187e6ed38459c6c2ee41ef1c952058",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/budgetProgress/budgetProgress__ios-rows-account-goal.json": "2c7e815bf9c4db3ed570498d7d3bcb545d108e596b69161579a846085c2987b6",
@@ -54,6 +55,7 @@
     "FinchCore/Tests/ParityTests/Fixtures/selectors/categorySpend/categorySpend__ios-rows.json": "7f5d9c0526fe11cdecb086cb67ce551672352e3f75c105cd30f519c55f6a68e6",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/categorySpend/categorySpend__sums-by-category.json": "7d092eabd63953906d80d8c60a5f4d71318e3bdbe1ffb9a0ea652086fafce493",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/currentMonth/currentMonth__latest-month.json": "75299da26f1de5420025f6d87ec46bd45a17e8eb8ec01badd77629bbf2f1a727",
+    "FinchCore/Tests/ParityTests/Fixtures/selectors/cycleWindow/cycleWindow__monthly-31st-anchor.json": "c3b7078478a02517ff874f91fcdf34537b9e6593106f821410ba12eddc475e38",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/cycleWindow/cycleWindow__monthly-recurring.json": "6b3efdd8c96f58d3a885a5fc20f0e8a80eeef4d8364f514f45aed273ef0fa0cb",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/cycleWindow/cycleWindow__non-recurring.json": "5c2a51612359a5589b6f4e03dec498cca3db88fca822d136dbcd0d64058fdf09",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/cycleWindow/cycleWindow__weekly-recurring.json": "00198690bbab1a9ef57c528eae042e160aa868737f025d7a6be57f60aceb647f",

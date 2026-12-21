@@ -47,10 +47,22 @@ extension Selectors {
         return Currencies.roundToMinorUnits(total, for: currency)
     }
 
-    /// Total value of an investment account: cash + holdings value. Non-investment
-    /// accounts return the cash balance unchanged (account currency).
+    /// Whether an account's holdings panel applies: investment accounts always,
+    /// and any other account type that actually holds positions. iOS can record
+    /// holdings on a non-investment account, and hiding them understates the
+    /// account's value.
+    public static func accountShowsHoldings(_ accountType: String?, _ holdings: [Holding],
+                                            _ accountId: String) -> Bool {
+        accountType == "investment" || holdings.contains { $0.accountId == accountId }
+    }
+
+    /// Total value of an account that shows holdings: cash + holdings value. The
+    /// same gate as the holdings panel (`accountShowsHoldings`) decides:
+    /// investment accounts always, other types only when they hold positions of
+    /// their own. Anything else returns the cash balance unchanged (account
+    /// currency).
     public static func investmentAccountTotal(_ account: AccountRow, _ holdings: [Holding]) -> Double {
-        if account.type != "investment" { return account.balance }
+        if !accountShowsHoldings(account.type, holdings, account.id) { return account.balance }
         return Currencies.roundToMinorUnits(account.balance + holdingsValueForAccount(holdings, account.id, currency: account.currency ?? ""), for: account.currency ?? "")
     }
 

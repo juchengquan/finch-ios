@@ -33,11 +33,13 @@ public enum Transfers {
         // holds). Refuse rather than silently rebuilding the entry down to two
         // legs, which would drop every category leg and any account leg beyond two
         // (mirrors updateTransaction's guard in Transactions.swift).
-        let entryKind = try String.fetchOne(db, sql: "SELECT kind FROM entries WHERE id = ?", arguments: [entryId]) ?? ""
+        guard let entryRow = try Row.fetchOne(db, sql: "SELECT kind, date FROM entries WHERE id = ?", arguments: [entryId]) else { return }
+        let entryKind: String = entryRow["kind"]
         if entryKind != "transfer" {
             throw I18nError("error.tx.splitLegEdit", [:],
                             "Delete and re-add this purchase to change how it was paid")
         }
+        let entryDate: String = entryRow["date"]
         let legs = try Row.fetchAll(db, sql: "SELECT id, account_id, amount, amount_base, exchange_rate, currency, memo, cleared_at FROM postings WHERE entry_id = ? AND account_id IS NOT NULL ORDER BY sort_order", arguments: [entryId])
         if legs.count < 2 { return }
         let fromLeg = legs.first { ($0["amount"] as Double) < 0 } ?? legs[0]
@@ -91,9 +93,11 @@ public enum Transfers {
             // ledger, 3.774 against 3.775, edited to $20 booked 7.548 against 7.55).
             newToBase = newFromBase
         } else if hasFrom || hasTo {
-            let date = try String.fetchOne(db, sql: "SELECT date FROM entries WHERE id = ?", arguments: [entryId]) ?? ""
-            let fromRated = try Entries.hasRateOnOrBefore(db, fromLeg["currency"], base, date)
-            let toRated = try Entries.hasRateOnOrBefore(db, toLeg["currency"], base, date)
+            // Judged at the entry's STORED date, like the date-only path below:
+            // moving the entry to an earlier date must not turn a pinned leg into
+            // an unrated one.
+            let fromRated = try Entries.hasRateOnOrBefore(db, fromCurrency, base, entryDate)
+            let toRated = try Entries.hasRateOnOrBefore(db, toCurrency, base, entryDate)
             if fromRated && !toRated { newToBase = newFromBase }
             else if toRated && !fromRated { newFromBase = newToBase }
         }
@@ -101,10 +105,40 @@ public enum Transfers {
         let newToRate = newToNative != 0 ? ((newToBase / newToNative) * 1e6).rounded() / 1e6 : (toLeg["exchange_rate"] as Double)
 
         var ep = Entries.EntryPatch()
-        ep.legs = .set([
-            .account(Entries.AccountLeg(accountId: fromLeg["account_id"], amount: -newFromNative, amountBase: -newFromBase, exchangeRate: newFromRate, memo: fromLeg["memo"], id: fromLeg["id"], clearedAt: fromLeg["cleared_at"])),
-            .account(Entries.AccountLeg(accountId: toLeg["account_id"], amount: newToNative, amountBase: newToBase, exchangeRate: newToRate, memo: toLeg["memo"], id: toLeg["id"], clearedAt: toLeg["cleared_at"])),
-        ])
+        if hasFrom || hasTo {
+            ep.legs = .set([
+                .account(Entries.AccountLeg(accountId: fromLeg["account_id"], amount: -newFromNative, amountBase: -newFromBase, exchangeRate: newFromRate, memo: fromLeg["memo"], id: fromLeg["id"], clearedAt: fromLeg["cleared_at"])),
+                .account(Entries.AccountLeg(accountId: toLeg["account_id"], amount: newToNative, amountBase: newToBase, exchangeRate: newToRate, memo: toLeg["memo"], id: toLeg["id"], clearedAt: toLeg["cleared_at"])),
+            ])
+        } else {
+            // Header-only patch (date/time/note). Unlike the web, iOS always
+            // rebuilds — and a date-carrying patch must never re-lock pinned rates,
+            // so supply the stored legs explicitly. A leg with no rate on or before
+            // the entry's STORED date was valued from its partner
+            // (`Entries.resolveLegs`): its stored base is that implied pairing, not
+            // a pinned rate — leave its base/rate out and let it be valued from the
+            // partner again. Judged at the STORED date, like the amount-edit path
+            // above: moving the entry to an earlier date must not turn a pinned leg
+            // into an unrated one. (Residual: a rate row deleted after posting reads
+            // as unrated here.) That keeps a carried base leg's exact figure paired
+            // (#944).
+            let crossCurrency = fromCurrency != toCurrency
+            let fromRated = try !crossCurrency || Entries.hasRateOnOrBefore(db, fromCurrency, base, entryDate)
+            let toRated = try !crossCurrency || Entries.hasRateOnOrBefore(db, toCurrency, base, entryDate)
+            // Only when exactly one side is unrated is it valued from its partner.
+            let fromPair = fromRated || !toRated
+            let toPair = toRated || !fromRated
+            ep.legs = .set([
+                .account(Entries.AccountLeg(accountId: fromLeg["account_id"], amount: fromLeg["amount"],
+                    amountBase: fromPair ? (fromLeg["amount_base"] as Double) : nil,
+                    exchangeRate: fromPair ? (fromLeg["exchange_rate"] as Double) : nil,
+                    memo: fromLeg["memo"], id: fromLeg["id"], clearedAt: fromLeg["cleared_at"])),
+                .account(Entries.AccountLeg(accountId: toLeg["account_id"], amount: toLeg["amount"],
+                    amountBase: toPair ? (toLeg["amount_base"] as Double) : nil,
+                    exchangeRate: toPair ? (toLeg["exchange_rate"] as Double) : nil,
+                    memo: toLeg["memo"], id: toLeg["id"], clearedAt: toLeg["cleared_at"])),
+            ])
+        }
         if let d = patch["date"]?.asString { ep.date = .set(d) }
         if patch.keys.contains("time") { ep.time = .set(patch["time"]?.asString) }
         if patch.keys.contains("note") { ep.notes = .set(patch["note"]?.asString) }

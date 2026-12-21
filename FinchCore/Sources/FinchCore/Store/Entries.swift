@@ -390,8 +390,13 @@ public enum Entries {
                 legs.append(ResolvedLeg(id: a.id ?? newId("p"), accountId: a.accountId, categoryId: nil,
                     amount: carriedAmounts ? a.amount : Currencies.roundToMinorUnits(a.amount, for: currency),
                     currency: currency,
-                    amountBase: Currencies.roundToMinorUnits(amountBase!, for: base),
-                    exchangeRate: rate!, memo: a.memo,
+                    // A carried leg whose currency IS the ledger base has no conversion to
+                    // re-lock: its base figure is its amount, rate 1. Rounding it to the
+                    // base's precision would turn a pre-#926 yen figure (−1000.49) into
+                    // −1000 while the amount stays −1000.49, breaking I9 (#944). The exact
+                    // residue this leaves is booked by `appendResidue` below.
+                    amountBase: carriedAmounts && currency == base ? a.amount : Currencies.roundToMinorUnits(amountBase!, for: base),
+                    exchangeRate: carriedAmounts && currency == base ? 1 : rate!, memo: a.memo,
                     origAmount: a.origAmount.map { Currencies.roundToMinorUnits($0, for: a.origCurrency ?? currency) },
                     origCurrency: a.origCurrency, clearedAt: a.clearedAt))
             case .category(let c):
@@ -402,7 +407,11 @@ public enum Entries {
                     }
                     if catLedger != ledgerId { throw I18nError("error.category.differentLedger", [:], "Category is in a different ledger") }
                 }
-                legs.append(categoryLeg(c.id, c.categoryId, Currencies.roundToMinorUnits(c.amountBase, for: base), base, c.memo,
+                // A carried rebuild keeps a category leg's stored base figure verbatim
+                // too (#944): the leg is in the ledger base, and rounding a pre-#926
+                // yen expense's 1000.49 to 1000 just to book the cent as fx loses the
+                // cent the user never edited.
+                legs.append(categoryLeg(c.id, c.categoryId, carriedAmounts ? c.amountBase : Currencies.roundToMinorUnits(c.amountBase, for: base), base, c.memo,
                                         c.origAmount.map { Currencies.roundToMinorUnits($0, for: c.origCurrency ?? base) },
                                         c.origCurrency))
             }
@@ -427,7 +436,12 @@ public enum Entries {
             guard accountLegs.count == 2, let other = accountLegs.first(where: { $0 != i }) else {
                 throw unrated?.error ?? I18nError("error.fx.noRate", [:], "No exchange rate")   // unreachable: partnerValued implies two account legs
             }
-            legs[i].amountBase = Currencies.roundToMinorUnits(-legs[other].amountBase, for: base)
+            // A carried base-currency leg keeps its exact figure (#944): rounding the
+            // partner to the base's precision would leave that leg's sub-minor amount
+            // unbalanced and invent an fx leg for the difference. `other` is the
+            // anchor — partnerValued is never a base-currency leg, which is always
+            // rated — so roundSum pairs it with the carried base leg's exact figure.
+            legs[i].amountBase = Currencies.roundSum(-legs[other].amountBase)
             legs[i].exchangeRate = legs[i].amount != 0
                 ? ((legs[i].amountBase / legs[i].amount) * 1e6).rounded() / 1e6 : 0
         }
@@ -439,11 +453,16 @@ public enum Entries {
     /// leg is already at that precision (resolveLegs), so the residue is too: a
     /// dinar ledger's one-fils residue gets its leg (#926).
     private static func appendResidue(_ db: Database, _ ledgerId: String, _ base: String,
-                                      _ legs: inout [ResolvedLeg]) throws {
-        let residue = Currencies.roundToMinorUnits(legs.reduce(0.0) { $0 + $1.amountBase }, for: base)
-        if abs(residue) >= Currencies.halfMinorUnit(for: base) {
+                                      _ legs: inout [ResolvedLeg], exact: Bool = false) throws {
+        // `exact`: a carried rebuild may hold a base figure finer than the base's
+        // precision (a pre-#926 yen leg, #944). Rounding the residue would drop it
+        // and the seal trigger would refuse the entry, so book whatever roundSum
+        // leaves, sub-minor unit or not.
+        let sum = legs.reduce(0.0) { $0 + $1.amountBase }
+        let residue = exact ? Currencies.roundSum(sum) : Currencies.roundToMinorUnits(sum, for: base)
+        if exact ? residue != 0 : abs(residue) >= Currencies.halfMinorUnit(for: base) {
             let sys = try ensureSystemCategories(db, ledgerId)
-            legs.append(categoryLeg(nil, sys.fx, Currencies.roundToMinorUnits(-residue, for: base), base, nil))
+            legs.append(categoryLeg(nil, sys.fx, exact ? -residue : Currencies.roundToMinorUnits(-residue, for: base), base, nil))
         }
     }
 
@@ -1097,12 +1116,17 @@ public enum Entries {
                     let oldSum = oldLegRows.filter { ($0["account_id"] as String?) != nil }.reduce(0.0) { $0 + ($1["amount_base"] as Double) }
                     let newSum = resolved.filter { $0.accountId != nil }.reduce(0.0) { $0 + $1.amountBase }
                     let scale = oldSum != 0 ? newSum / oldSum : 1
-                    for i in resolved.indices where resolved[i].accountId == nil {
-                        resolved[i].amountBase = Currencies.roundToMinorUnits(resolved[i].amountBase * scale, for: base)
-                        resolved[i].amount = resolved[i].amountBase
+                    // scale 1 means the account side did not move: keep the category
+                    // legs exactly. Rounding × 1 to the base's precision would strip a
+                    // carried legacy cent (a pre-#926 yen expense's 1000.49, #944).
+                    if scale != 1 {
+                        for i in resolved.indices where resolved[i].accountId == nil {
+                            resolved[i].amountBase = Currencies.roundToMinorUnits(resolved[i].amountBase * scale, for: base)
+                            resolved[i].amount = resolved[i].amountBase
+                        }
                     }
                 }
-                try appendResidue(db, ledgerId, base, &resolved)
+                try appendResidue(db, ledgerId, base, &resolved, exact: carried)
                 try validateShape(kind, resolved, try categoryMeta(db, resolved),
                                   amountsCarried: carried)
                 try insertPostings(db, entryId, resolved)

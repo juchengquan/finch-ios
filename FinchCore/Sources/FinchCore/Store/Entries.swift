@@ -655,10 +655,16 @@ public enum Entries {
     /// They used to escape this by accident (no time meant no hash). Giving them a
     /// time made the accident load-bearing and broke splits, so the exemption is now
     /// stated rather than implied.
+    ///
+    /// Each account leg is formatted at its own currency's precision — 3 for
+    /// KWD/BHD, 0 for JPY, default 2 — so a three-decimal ledger doesn't treat
+    /// 1.001 and 1.002 as the same amount. Mirrored in the web's `dedupHash`
+    /// (frontend/lib/db/core/entries.ts) — the two apps share the index. Existing
+    /// stored hashes are not re-migrated.
     static func dedupHash(_ date: String, _ time: String?, _ description: String, _ legs: [ResolvedLeg]) -> String? {
         guard let time else { return nil }
         let acct = legs.filter { $0.accountId != nil }
-            .map { "\($0.accountId!):\(String(format: "%.2f", $0.amount))" }
+            .map { "\($0.accountId!):\(String(format: "%.\(Currencies.minorUnits(for: $0.currency))f", $0.amount))" }
             .sorted().joined(separator: ",")
         return Pack.sha256Hex(Data("\(date)|\(time)|\(description)|\(acct)".utf8))
     }

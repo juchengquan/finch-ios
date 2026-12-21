@@ -58,4 +58,55 @@ final class DedupTests: XCTestCase {
             XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM budgets"), 1)
         }
     }
+
+    // MARK: per-currency precision (mirror of finch #1027 / #1021)
+
+    private func hash(_ amount: Double, _ currency: String) -> String? {
+        Entries.dedupHash("2026-06-05", "09:00", "x", [
+            Entries.ResolvedLeg(id: "p", accountId: "a", categoryId: nil, amount: amount,
+                                currency: currency, amountBase: amount, exchangeRate: 1, memo: nil),
+        ])
+    }
+
+    /// Each account leg is formatted at its own currency's precision — the same
+    /// SHA-256 input as the web's `dedupHash`.
+    func test_dedupHash_formatsEachLegAtItsOwnCurrencyPrecision() {
+        // Three-decimal currencies keep the third decimal: 1.001 and 1.002 differ.
+        XCTAssertNotEqual(hash(-1.001, "KWD"), hash(-1.002, "KWD"))
+        XCTAssertEqual(hash(-1.001, "KWD"), hash(-1.001, "KWD"))
+        // Two-decimal currencies stay at cents, with the hash input unchanged.
+        XCTAssertEqual(hash(-1, "USD"), hash(-1.004, "USD"))
+        XCTAssertNotEqual(hash(-1, "USD"), hash(-1.01, "USD"))
+        XCTAssertEqual(hash(-1, "USD"),
+                       Pack.sha256Hex(Data("2026-06-05|09:00|x|a:-1.00".utf8)))
+        // Zero-decimal currencies round to whole units.
+        XCTAssertEqual(hash(-100, "JPY"), hash(-100.4, "JPY"))
+        XCTAssertNotEqual(hash(-100, "JPY"), hash(-101, "JPY"))
+    }
+
+    /// Two same-second, same-account entries of 1.001 and 1.002 KWD both post;
+    /// only an exact repeat collides.
+    func test_threeDecimalLedger_doesNotTreatSubCentAmountsAsDuplicates() throws {
+        let q = try DatabaseQueue()
+        try Migrations.runAll(on: q)
+        try Apply.apply(dbQueue: q, action: "createLedger", args: Args([
+            "id": .string("lk"), "name": .string("L"), "base": .string("KWD")]))
+        try Apply.apply(dbQueue: q, action: "createAccount", args: Args([
+            "ledgerId": .string("lk"), "id": .string("a-kwd"), "name": .string("A"),
+            "type": .string("cash"), "currency": .string("KWD")]))
+        let mk: (Double) throws -> Void = { amount in
+            try Apply.apply(dbQueue: q, action: "addTransaction", args: Args([
+                "ledgerId": .string("lk"), "accountId": .string("a-kwd"), "amount": .double(-amount),
+                "merchant": .string("Dinar"), "date": .string("2026-06-05"),
+                "time": .string("09:00"), "skipRules": .bool(true)]))
+        }
+        try mk(1.001)
+        try mk(1.002)
+        XCTAssertThrowsError(try mk(1.001)) { err in
+            XCTAssertEqual((err as? I18nError)?.code, "error.duplicate.txn")
+        }
+        try q.read { db in
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM entries WHERE ledger_id = 'lk'"), 2)
+        }
+    }
 }

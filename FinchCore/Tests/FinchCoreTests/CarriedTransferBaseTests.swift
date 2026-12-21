@@ -148,19 +148,21 @@ final class CarriedTransferBaseTests: XCTestCase {
         XCTAssertEqual(try auditCodes(q), [])
     }
 
-    func test_a_note_only_edit_rebuilds_the_legacy_yen_transfer_with_a_clean_audit() throws {
+    func test_a_note_only_edit_leaves_the_legacy_yen_transfer_untouched_and_the_audit_clean() throws {
         let q = try db()
         let id = try storedYenApart(q, 1000.49, 1000.5)
         try apply(q, "updateTransfer", ["id": .string(id), "patch": .object(["note": .string("rent deposit")])])
-        // Unlike the web — whose updateTransfer skips a header-only rebuild — iOS
-        // always rebuilds, so the legs are re-derived (exact fx residue) rather than
-        // left untouched. The values stay the same and the audit is clean.
+        // A header-only patch without a date supplies no legs (mirrors the web),
+        // so the stored rows — including the original cent fx leg, with its float
+        // dust — are unchanged.
         let stored = try lastTransfer(q).legs
-        XCTAssertEqual(stored, [
-            StoredLeg(account: "jpy-1", amount: -1000.49, base: -1000.49, currency: "JPY"),
-            StoredLeg(account: "jpy-2", amount: 1000.5, base: 1000.5, currency: "JPY"),
-            StoredLeg(account: "category", amount: -0.01, base: -0.01, currency: "JPY"),
-        ])
+        XCTAssertEqual(stored.count, 3)
+        XCTAssertEqual(stored[0], StoredLeg(account: "jpy-1", amount: -1000.49, base: -1000.49, currency: "JPY"))
+        XCTAssertEqual(stored[1], StoredLeg(account: "jpy-2", amount: 1000.5, base: 1000.5, currency: "JPY"))
+        XCTAssertEqual(stored[2].account, "category")
+        XCTAssertEqual(stored[2].currency, "JPY")
+        XCTAssertEqual(stored[2].amount, -0.01, accuracy: 1e-9)
+        XCTAssertEqual(stored[2].base, -0.01, accuracy: 1e-9)
         let note = try q.read { try String.fetchOne($0, sql: "SELECT notes FROM entries WHERE id = ?", arguments: [id]) }
         XCTAssertEqual(note, "rent deposit")
         XCTAssertEqual(try auditCodes(q), [])

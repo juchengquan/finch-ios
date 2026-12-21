@@ -104,16 +104,22 @@ public enum Transfers {
         let newFromRate = newFromNative != 0 ? ((newFromBase / newFromNative) * 1e6).rounded() / 1e6 : (fromLeg["exchange_rate"] as Double)
         let newToRate = newToNative != 0 ? ((newToBase / newToNative) * 1e6).rounded() / 1e6 : (toLeg["exchange_rate"] as Double)
 
+        let hasDate = patch.keys.contains("date")
+        let hasTime = patch.keys.contains("time")
+        let hasNote = patch.keys.contains("note")
+        // Header-only patch: nothing to change → return, as the web does.
+        if !(hasFrom || hasTo), !hasDate, !hasTime, !hasNote { return }
+
         var ep = Entries.EntryPatch()
         if hasFrom || hasTo {
             ep.legs = .set([
                 .account(Entries.AccountLeg(accountId: fromLeg["account_id"], amount: -newFromNative, amountBase: -newFromBase, exchangeRate: newFromRate, memo: fromLeg["memo"], id: fromLeg["id"], clearedAt: fromLeg["cleared_at"])),
                 .account(Entries.AccountLeg(accountId: toLeg["account_id"], amount: newToNative, amountBase: newToBase, exchangeRate: newToRate, memo: toLeg["memo"], id: toLeg["id"], clearedAt: toLeg["cleared_at"])),
             ])
-        } else {
-            // Header-only patch (date/time/note). Unlike the web, iOS always
-            // rebuilds — and a date-carrying patch must never re-lock pinned rates,
-            // so supply the stored legs explicitly. A leg with no rate on or before
+        } else if hasDate {
+            // Date-carrying header patch: supply the stored legs explicitly so
+            // rebuildEntry never re-locks pinned rates (mirrors the web's
+            // date-only path, transfers.ts:274). A leg with no rate on or before
             // the entry's STORED date was valued from its partner
             // (`Entries.resolveLegs`): its stored base is that implied pairing, not
             // a pinned rate — leave its base/rate out and let it be valued from the
@@ -140,8 +146,8 @@ public enum Transfers {
             ])
         }
         if let d = patch["date"]?.asString { ep.date = .set(d) }
-        if patch.keys.contains("time") { ep.time = .set(patch["time"]?.asString) }
-        if patch.keys.contains("note") { ep.notes = .set(patch["note"]?.asString) }
+        if hasTime { ep.time = .set(patch["time"]?.asString) }
+        if hasNote { ep.notes = .set(patch["note"]?.asString) }
         try Entries.rebuildEntry(db, entryId, ep)
     }
 

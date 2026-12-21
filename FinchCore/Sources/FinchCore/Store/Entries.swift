@@ -54,6 +54,70 @@ public enum Entries {
         return v == 0 ? 0 : v   // no "-0": the web's twin returns +0 there too
     }
 
+    /// JavaScript `Number.prototype.toFixed(digits)` — what the web's `dedupHash`
+    /// calls on each account leg's amount. It MUST match the web byte-for-byte
+    /// because the two apps share the dedup index, and `String(format: "%.Nf")`
+    /// alone does not: printf rounds exact ties to even (`%.2f` of 0.125 is
+    /// "0.12") while JS rounds the exact binary value with ties away from zero
+    /// ("0.13"). It also differs on -0.0 ("0.00", not "-0.00") and on values just
+    /// below a decimal tie (`1.005` stays "1.00" — a Decimal conversion rounds it
+    /// up to a false tie). So round the Double's exact mantissa × 2^exponent
+    /// value with integer arithmetic instead.
+    static func jsToFixed(_ x: Double, _ digits: Int) -> String {
+        if x.isNaN { return "NaN" }
+        if x.isInfinite { return x < 0 ? "-Infinity" : "Infinity" }
+        // JS switches to exponential notation from 1e21; never a real amount, and
+        // the integer paths below assume a 64-bit scaled value.
+        if abs(x) >= 1e21 { return String(x) }
+        let negative = x < 0                 // false for -0.0, exactly like JS
+        let magnitude = abs(x)
+
+        var pow10: UInt64 = 1
+        for _ in 0..<digits { pow10 *= 10 }
+
+        let bits = magnitude.bitPattern
+        let expBits = Int((bits >> 52) & 0x7ff)
+        let fracBits = bits & ((1 << 52) - 1)
+
+        if expBits == 0 {
+            // Zero or subnormal: tiny enough that it rounds to 0 at 0–3 decimals.
+            return (negative ? "-" : "") + insertPoint("0", digits)
+        }
+
+        let mantissa = fracBits | (1 << 52)   // 53-bit significand
+        let exponent = expBits - 1075         // unbiased exponent - 52
+        if exponent >= 0 {
+            // An exact integer: printf prints its digits faithfully and the
+            // fraction is zeros.
+            let whole = String(format: "%.0f", magnitude)
+            return (negative ? "-" : "") + insertPoint(whole + String(repeating: "0", count: digits), digits)
+        }
+
+        // magnitude = mantissa × 2^exponent, so magnitude × 10^digits = scaled / 2^k.
+        // scaled < 2^53 × 1000 < 2^63, so it fits in UInt64.
+        let scaled = mantissa * pow10
+        let k = -exponent
+        var n: UInt64 = 0
+        if k < 64 {
+            let q = scaled >> k
+            let rem = scaled & ((1 << k) - 1)
+            let half = 1 << (k - 1)
+            n = q + (rem >= half ? 1 : 0)     // exact tie (rem == half) rounds up
+        }
+        // k >= 64: scaled < 2^63 <= 2^(k-1), so it rounds to 0.
+        return (negative ? "-" : "") + insertPoint(String(n), digits)
+    }
+
+    /// Insert a decimal point `digits` from the end of an unsigned digit string,
+    /// zero-padding the integer and fraction parts as JS `toFixed` does.
+    private static func insertPoint(_ digits: String, _ f: Int) -> String {
+        guard f > 0 else { return digits }
+        var s = digits
+        if s.count <= f { s = String(repeating: "0", count: f + 1 - s.count) + s }
+        let idx = s.index(s.endIndex, offsetBy: -f)
+        return String(s[..<idx]) + "." + String(s[idx...])
+    }
+
     /// Counts an entry's spending-category legs: categorised, and not an equity
     /// category — not the opening, adjustment or fx rounding leg. The projection's
     /// rule for a split. Mirrors the web's `SPENDING_CATEGORY_LEGS_SQL`.
@@ -657,14 +721,15 @@ public enum Entries {
     /// stated rather than implied.
     ///
     /// Each account leg is formatted at its own currency's precision — 3 for
-    /// KWD/BHD, 0 for JPY, default 2 — so a three-decimal ledger doesn't treat
-    /// 1.001 and 1.002 as the same amount. Mirrored in the web's `dedupHash`
-    /// (frontend/lib/db/core/entries.ts) — the two apps share the index. Existing
-    /// stored hashes are not re-migrated.
+    /// KWD/BHD, 0 for JPY, default 2 — with JS `toFixed` rounding (`jsToFixed`),
+    /// so a three-decimal ledger doesn't treat 1.001 and 1.002 as the same
+    /// amount and ties hash identically on both engines. Mirrored in the web's
+    /// `dedupHash` (frontend/lib/db/core/entries.ts) — the two apps share the
+    /// index. Existing stored hashes are not re-migrated.
     static func dedupHash(_ date: String, _ time: String?, _ description: String, _ legs: [ResolvedLeg]) -> String? {
         guard let time else { return nil }
         let acct = legs.filter { $0.accountId != nil }
-            .map { "\($0.accountId!):\(String(format: "%.\(Currencies.minorUnits(for: $0.currency))f", $0.amount))" }
+            .map { "\($0.accountId!):\(jsToFixed($0.amount, Currencies.minorUnits(for: $0.currency)))" }
             .sorted().joined(separator: ",")
         return Pack.sha256Hex(Data("\(date)|\(time)|\(description)|\(acct)".utf8))
     }

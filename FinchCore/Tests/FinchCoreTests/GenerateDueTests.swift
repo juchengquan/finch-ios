@@ -60,6 +60,43 @@ final class GenerateDueTests: XCTestCase {
         }
     }
 
+    /// `auto_post` decides the status for both simple entries and transfers:
+    /// 1 books it CONFIRMED (balances move), 0 materializes it PENDING (the user
+    /// confirms). Mirrors the web's `generateDueScheduled` (#1015).
+    func test_generateDueScheduled_statusFollowsAutoPost_simpleAndTransfer() throws {
+        let q = try seeded()
+        try q.write { db in
+            try db.execute(sql: "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('a2','l1','Savings','savings','USD',0,1,1,1,datetime('now'),datetime('now'))")
+        }
+        func create(_ id: String, _ type: String, autoPost: Bool) throws {
+            var args: [String: JSONValue] = [
+                "id": .string(id), "ledgerId": .string("l1"), "name": .string(id), "type": .string(type),
+                "amount": .double(10), "frequency": .string("monthly"), "dayOfMonth": .int(1),
+                "accountId": .string("a2"), "startDate": .string("2026-01-01"), "autoPost": .bool(autoPost),
+            ]
+            if type == "transfer" { args["fromAccountId"] = .string("a1") }
+            try Apply.apply(dbQueue: q, action: "createScheduled", args: Args(args))
+        }
+        try create("auto", "expense", autoPost: true)
+        try create("manual", "expense", autoPost: false)
+        try create("auto-xfer", "transfer", autoPost: true)
+        try create("manual-xfer", "transfer", autoPost: false)
+        try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-01-05")]))
+        try q.read { db in
+            func status(_ id: String) throws -> String? {
+                try String.fetchOne(db, sql: "SELECT status FROM entries WHERE source_template_id = ?", arguments: [id])
+            }
+            XCTAssertEqual(try status("auto"), "confirmed")
+            XCTAssertEqual(try status("manual"), "pending")
+            XCTAssertEqual(try status("auto-xfer"), "confirmed")
+            XCTAssertEqual(try status("manual-xfer"), "pending")
+            // Only the confirmed rows move the cached balances: a2 gets -10 +10,
+            // a1 pays the transfer's 10.
+            XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'a2'") ?? -1, 0, accuracy: 0.001)
+            XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'a1'") ?? 0, -10, accuracy: 0.001)
+        }
+    }
+
     func test_removeAttachment() throws {
         let q = try seeded()
         try Apply.apply(dbQueue: q, action: "createScheduled", args: Args(["id": .string("s1"), "ledgerId": .string("l1"), "name": .string("X"), "type": .string("expense"), "amount": .double(10), "accountId": .string("a1"), "startDate": .string("2026-01-01")]))

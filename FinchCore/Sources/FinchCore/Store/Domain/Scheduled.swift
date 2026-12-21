@@ -132,25 +132,25 @@ public enum Scheduled {
                          arguments: [templateId]) ?? 0
     }
 
-    /// Post every due (not-yet-generated) occurrence of each active template as a
-    /// pending transaction/transfer. DEFERRED: split-enabled templates are
-    /// skipped (as on the web), and the rules engine isn't applied.
+    /// Post every due (not-yet-generated) occurrence of each active template, with
+    /// the status `auto_post` asks for (1 confirmed, 0 pending). DEFERRED:
+    /// split-enabled templates are skipped (as on the web), and the rules engine
+    /// isn't applied.
     ///
-    /// The PARITY action: like the web's, it ignores `auto_post` and catches up from
-    /// each template's start date. The app never calls it — it calls
-    /// `autoPostDueScheduled` below, which honours the flag and the catch-up floor.
+    /// The PARITY action: like the web's, it catches up from each template's start
+    /// date. The app never calls it — it calls `autoPostDueScheduled` below, which
+    /// keeps the same status rule but stops at the catch-up floor.
     static func generateDue(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let today: String?; let time: String? }
         let parsed = try? args.to(A.self)
         let today = (parsed?.today).flatMap { $0 } ?? String(ISO8601DateFormatter().string(from: Date()).prefix(10))
         let explicitTime = (parsed?.time).flatMap { $0 }
-        _ = try materializeDue(db, today: today, explicitTime: explicitTime, autoPostOnly: false, since: nil)
+        _ = try materializeDue(db, today: today, explicitTime: explicitTime, since: nil)
     }
 
     /// Materialize what `occurrencesUpTo(template, today)` says is due and nothing
-    /// has posted yet. `autoPostOnly` limits it to `auto_post = 1` templates; `since`
-    /// drops every occurrence dated before it. Returns how many occurrences it posted,
-    /// and every one it could not.
+    /// has posted yet. `since` drops every occurrence dated before it. Returns how
+    /// many occurrences it posted, and every one it could not.
     ///
     /// Each template runs inside its own SAVEPOINT. Nobody is looking at a generator
     /// run, so a template that throws must not fail the whole sweep: that rolled back
@@ -161,12 +161,11 @@ public enum Scheduled {
     /// template (a transfer between one account and itself, say); the sheet cannot
     /// save one. Mirrors the web's `generateDueScheduled`.
     static func materializeDue(_ db: Database, today: String, explicitTime: String?,
-                               autoPostOnly: Bool, since: String?) throws -> AutoPostRun {
+                               since: String?) throws -> AutoPostRun {
         var run = AutoPostRun(posted: 0, refused: [])
         let ts = ISO8601DateFormatter().string(from: Date())
-        let filter = autoPostOnly ? " AND auto_post = 1" : ""
         let skips = try ScheduledSkips.load(db)
-        for r in try Row.fetchAll(db, sql: "SELECT * FROM scheduled_templates WHERE is_active = 1\(filter)") {
+        for r in try Row.fetchAll(db, sql: "SELECT * FROM scheduled_templates WHERE is_active = 1") {
             let templateId: String = r["id"]
             let name = (r["name"] as String?) ?? ""
             var dates: [String] = []
@@ -231,8 +230,10 @@ public enum Scheduled {
         return dates
     }
 
-    /// Post one occurrence of a template row: a transfer CONFIRMED, income/expense
-    /// PENDING.
+    /// Post one occurrence of a template row with the status `auto_post` asks for:
+    /// 1 books it CONFIRMED (balances move at once), 0 materializes it PENDING for
+    /// the user to confirm. Simple entries and transfers alike. Mirrors the web's
+    /// `generateDueScheduled` (#1015).
     private static func postOccurrence(_ db: Database, _ r: Row, date: String, explicitTime: String?,
                                        timestamp ts: String) throws {
         let type: String = r["kind"]
@@ -240,17 +241,18 @@ public enum Scheduled {
         let ledgerId: String = r["ledger_id"]
         let acctId: String = r["account_id"]
         let description = (r["description"] as String?) ?? (r["name"] as String?) ?? ""
+        let status: Entries.Status = ((r["auto_post"] as Int?) ?? 0) != 0 ? .confirmed : .pending
         if type == "transfer" {
             _ = try Entries.postTransfer(db, fromAccountId: r["from_account_id"], toAccountId: acctId, fromAmount: abs(amount),
                                          date: date, time: postingTime(r, explicit: explicitTime), note: description.isEmpty ? nil : description,
-                                         sourceTemplateId: r["id"], occurrenceDate: date, timestamp: ts)
+                                         sourceTemplateId: r["id"], occurrenceDate: date, timestamp: ts, status: status)
             return
         }
         let signed = (type == "income" ? 1.0 : -1.0) * amount
         let cpId = try Entries.resolveCounterpartyIdByName(db, description)
         _ = try Entries.postSimple(db, .init(ledgerId: ledgerId, accountId: acctId, amount: signed, date: date,
             description: description, categoryId: r["category_id"], kind: type == "income" ? .income : .expense,
-            time: postingTime(r, explicit: explicitTime), status: .pending, counterpartyId: cpId, id: nil,
+            time: postingTime(r, explicit: explicitTime), status: status, counterpartyId: cpId, id: nil,
             sourceTemplateId: r["id"], occurrenceDate: date))
     }
 
@@ -265,8 +267,8 @@ public enum Scheduled {
     }
 
     /// The app's generator (native-only): materialize the due occurrences of every
-    /// `auto_post = 1` template — income/expense as PENDING (they land in To confirm),
-    /// transfers CONFIRMED (design decision 25) — then advance the high-water mark.
+    /// active template with the status `auto_post` asks for (1 CONFIRMED, 0 PENDING,
+    /// simple entries and transfers alike), then advance the high-water mark.
     ///
     /// The mark (`AutoPostMark`) is what makes this safe to ship. The parity action
     /// above catches up from each template's START DATE, so run as-is it would turn
@@ -313,7 +315,7 @@ public enum Scheduled {
         let mark = try AutoPostMark.load(db)
         let since: String
         if let mark, mark < a.today { since = Selectors.horizonDay(from: mark, addingDays: 1) } else { since = a.today }
-        let run = try materializeDue(db, today: a.today, explicitTime: a.time, autoPostOnly: true, since: since)
+        let run = try materializeDue(db, today: a.today, explicitTime: a.time, since: since)
         if mark.map({ $0 < a.today }) ?? true { try AutoPostMark.save(db, a.today) }
         try recordAutoPostSince(db, from: since)
         return run

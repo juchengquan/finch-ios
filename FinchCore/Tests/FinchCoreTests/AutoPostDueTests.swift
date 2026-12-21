@@ -2,10 +2,10 @@ import XCTest
 import GRDB
 @testable import FinchCore
 
-/// `autoPostDueScheduled` — the app's generator. The parity action
-/// `generateDueScheduled` (GenerateDueTests) ignores `auto_post` and catches up from
-/// the start date; this one honours the flag and never reaches below its
-/// high-water mark, which is what makes it safe to switch on for existing data.
+/// `autoPostDueScheduled` — the app's generator. Like the parity action
+/// `generateDueScheduled` (GenerateDueTests) it books the status `auto_post` asks
+/// for (1 confirmed, 0 pending), but it never reaches below its high-water mark,
+/// which is what makes it safe to switch on for existing data.
 final class AutoPostDueTests: XCTestCase {
     private func seeded() throws -> DatabaseQueue {
         let q = try DatabaseQueue()
@@ -47,6 +47,13 @@ final class AutoPostDueTests: XCTestCase {
     private func occurrences(_ q: DatabaseQueue, _ id: String = "s1") throws -> [String] {
         try q.read { db in
             try String.fetchAll(db, sql: "SELECT COALESCE(occurrence_date, date) FROM entries WHERE source_template_id = ? ORDER BY 1",
+                                arguments: [id])
+        }
+    }
+
+    private func statuses(_ q: DatabaseQueue, _ id: String = "s1") throws -> [String] {
+        try q.read { db in
+            try String.fetchAll(db, sql: "SELECT status FROM entries WHERE source_template_id = ? ORDER BY date",
                                 arguments: [id])
         }
     }
@@ -155,17 +162,20 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertEqual(try occurrences(q), ["2026-10-15"])
     }
 
-    /// Switched on long after creation: starts from that day, no back-fill.
+    /// A manual template materializes from the mark too, as PENDING; switched on
+    /// later, new occurrences are CONFIRMED. Neither back-fills.
     func test_switchedOnLater_startsFromThatDay() throws {
         let q = try seeded()
         try create(q, autoPost: false)
         try run(q, "2026-06-01")
         try run(q, "2026-09-30")
-        XCTAssertEqual(try occurrences(q), [], "auto_post = 0 is never generated")
+        XCTAssertEqual(try occurrences(q), ["2026-06-15", "2026-07-15", "2026-08-15", "2026-09-15"])
+        XCTAssertEqual(try statuses(q), ["pending", "pending", "pending", "pending"])
         try Apply.apply(dbQueue: q, action: "updateScheduled",
                         args: Args(["id": .string("s1"), "patch": .object(["autoPost": .bool(true)])]))
         XCTAssertEqual(try run(q, "2026-10-16"), 1)
-        XCTAssertEqual(try occurrences(q), ["2026-10-15"])
+        XCTAssertEqual(try occurrences(q), ["2026-06-15", "2026-07-15", "2026-08-15", "2026-09-15", "2026-10-15"])
+        XCTAssertEqual(try statuses(q), ["pending", "pending", "pending", "pending", "confirmed"])
     }
 
     /// A clock set back must not re-open old days.
@@ -201,43 +211,48 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertEqual(try occurrences(q), ["2026-10-15"])
     }
 
-    // MARK: - auto_post respected
+    // MARK: - auto_post decides the status
 
-    func test_manualTemplates_areNeverGenerated() throws {
+    /// Both kinds materialize; `auto_post` only decides confirmed or pending.
+    func test_manualTemplates_areGeneratedPending_autoOnesConfirmed() throws {
         let q = try seeded()
         try create(q, id: "manual", autoPost: false)
         try create(q, id: "auto", autoPost: true)
         try run(q, "2026-09-01")
-        XCTAssertEqual(try run(q, "2026-10-20"), 2)
-        XCTAssertEqual(try occurrences(q, "manual"), [])
+        XCTAssertEqual(try run(q, "2026-10-20"), 4)
+        XCTAssertEqual(try occurrences(q, "manual"), ["2026-09-15", "2026-10-15"])
         XCTAssertEqual(try occurrences(q, "auto"), ["2026-09-15", "2026-10-15"])
+        XCTAssertEqual(try q.read { try String.fetchAll($0, sql: "SELECT status FROM entries WHERE source_template_id = 'manual'") },
+                       ["pending", "pending"])
+        XCTAssertEqual(try q.read { try String.fetchAll($0, sql: "SELECT status FROM entries WHERE source_template_id = 'auto'") },
+                       ["confirmed", "confirmed"])
     }
 
-    // MARK: - What gets posted (design decision 25)
+    // MARK: - What gets posted
 
-    /// Income/expense land PENDING — in To confirm — and leave the balance alone;
-    /// stamped with the template and the occurrence they fulfil.
-    func test_expense_isPending_andStamped() throws {
+    /// auto_post = 1 lands CONFIRMED and moves the balance; stamped with the
+    /// template and the occurrence it fulfils.
+    func test_expense_isConfirmed_andStamped() throws {
         let q = try seeded()
         try create(q)
         try run(q, "2026-10-15")
         try q.read { db in
             let r = try XCTUnwrap(try Row.fetchOne(db, sql: "SELECT status, kind, date, occurrence_date, source_template_id, time FROM entries"))
-            XCTAssertEqual(r["status"] as String, "pending")
+            XCTAssertEqual(r["status"] as String, "confirmed")
             XCTAssertEqual(r["kind"] as String, "expense")
             XCTAssertEqual(r["date"] as String, "2026-10-15")
             XCTAssertEqual(r["occurrence_date"] as String?, "2026-10-15")
             XCTAssertEqual(r["source_template_id"] as String?, "s1")
             XCTAssertEqual(r["time"] as String?, "09:00")
-            XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'a1'") ?? -1, 0, accuracy: 0.001)
+            XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'a1'") ?? 0, -100, accuracy: 0.001)
         }
     }
 
-    func test_income_isPending() throws {
+    func test_income_isConfirmed() throws {
         let q = try seeded()
         try create(q, type: "income")
         try run(q, "2026-10-15")
-        XCTAssertEqual(try q.read { try String.fetchAll($0, sql: "SELECT status FROM entries") }, ["pending"])
+        XCTAssertEqual(try q.read { try String.fetchAll($0, sql: "SELECT status FROM entries") }, ["confirmed"])
     }
 
     /// Transfers post CONFIRMED and move both balances — a pending transfer would
@@ -303,15 +318,15 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertEqual(try occurrences(q), ["2026-08-15", "2026-09-15"])
     }
 
-    /// Auto-post books each occurrence PENDING. Those rows spend the plan: Post now
-    /// on a plan whose every payment is already waiting in To confirm is refused,
-    /// rather than booking a payment beyond its total.
-    func test_installmentTotal_pendingRowsSpendThePlan() throws {
+    /// Auto-post books each occurrence, and those rows spend the plan whatever
+    /// their status: Post now on a plan whose every payment is already booked is
+    /// refused, rather than booking a payment beyond its total.
+    func test_installmentTotal_bookedRowsSpendThePlan() throws {
         let q = try seeded()
         try create(q, extra: ["installmentTotal": .int(2)])
         try run(q, "2026-08-01")
         try run(q, "2026-12-31")
-        XCTAssertEqual(try q.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM entries WHERE status = 'pending'") }, 2)
+        XCTAssertEqual(try q.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM entries WHERE status = 'confirmed'") }, 2)
         XCTAssertThrowsError(try Apply.apply(dbQueue: q, action: "postScheduled",
                                              args: Args(["templateId": .string("s1"), "date": .string("2026-12-15")]))) {
             XCTAssertEqual(($0 as? I18nError)?.code, "error.scheduled.installmentDone")

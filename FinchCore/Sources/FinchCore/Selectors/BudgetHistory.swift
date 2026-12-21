@@ -50,13 +50,16 @@ extension Selectors {
             guard let t = budget.startTime, !t.isEmpty, t != "00:00" else { return nil }
             return t
         }()
+        // Each window steps from the original anchor, so a clamped short month
+        // never drifts the rest of the chart (Jan 31 → Feb 28 → Mar 31, #1015).
         var windows: [(from: String, to: String)] = []
-        var s = start, guardI = 0
-        while s <= now && guardI < 5000 {
-            let e = advance(s, budget.frequency)
+        var guardI = 0
+        while guardI <= 5000 {
+            let s = periodEnd(start, budget.frequency, guardI)
+            if s > now { break }
+            let e = periodEnd(start, budget.frequency, guardI + 1)
             windows.append((ymd(s), turnover == nil ? ymd(addDays(e, -1)) : ymd(e)))
             if windows.count > cycles { windows.removeFirst() }
-            s = e
             guardI += 1
         }
 

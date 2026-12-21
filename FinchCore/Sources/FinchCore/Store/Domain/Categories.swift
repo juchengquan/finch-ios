@@ -63,7 +63,12 @@ public enum Categories {
         if name.isEmpty { throw I18nError("error.required.categoryName", [:], "Category name is required") }
         let ledgerId = a.ledgerId ?? "personal"
         let type = a.type ?? "expense"
-        if let pid = a.parentId { try assertCanBeParent(db, pid) }
+        if let pid = a.parentId {
+            if let parentLedger = try categoryLedger(db, pid), parentLedger != ledgerId {
+                throw I18nError("error.category.otherLedger", [:], "Category belongs to a different ledger")
+            }
+            try assertCanBeParent(db, pid)
+        }
         let sortOrder = try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories WHERE ledger_id = ?", arguments: [ledgerId]) ?? 0
         try db.execute(sql: "INSERT INTO categories (id,ledger_id,parent_id,name,kind,icon,color,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))",
                        arguments: [a.id ?? Entries.newId("cat"), ledgerId, a.parentId, name, type, a.icon, a.color, sortOrder])
@@ -83,6 +88,11 @@ public enum Categories {
         if patch.keys.contains("type") || patch.keys.contains("parentId") { try assertNotSystem(db, id) }
         if case .string(let pid)? = patch["parentId"] {
             if pid == id { throw I18nError("error.category.selfParent", [:], "A category cannot be its own parent") }
+            let selfLedger = try categoryLedger(db, id)
+            let parentLedger = try categoryLedger(db, pid)
+            if let sl = selfLedger, let pl = parentLedger, pl != sl {
+                throw I18nError("error.category.otherLedger", [:], "Category belongs to a different ledger")
+            }
             if try isInSubtreeOf(db, pid, id) {
                 throw I18nError("error.category.underDescendant", [:], "A category cannot be moved under its own descendant")
             }
@@ -120,6 +130,11 @@ public enum Categories {
                         "\"\(name)\" is one of the ledger's own bookkeeping categories and can't be deleted or changed")
     }
 
+    /// A category's ledger, or nil when it does not exist.
+    private static func categoryLedger(_ db: Database, _ id: String) throws -> String? {
+        try String.fetchOne(db, sql: "SELECT ledger_id FROM categories WHERE id = ?", arguments: [id])
+    }
+
     /// Combine `sourceId` into `targetId`: repoint every reference source holds
     /// (transaction legs incl. splits, scheduled templates + splits, budget id
     /// lists), re-parent source's children under target (top-level fallback past
@@ -148,18 +163,23 @@ public enum Categories {
         }
     }
 
-    /// Shared guards for a single source→target merge (self, existence, same-kind,
-    /// not-into-own-descendant). Read-only — no writes.
+    /// Shared guards for a single source→target merge (self, existence, same ledger,
+    /// same-kind, not-into-own-descendant). Read-only — no writes.
     private static func validateMerge(_ db: Database, source: String, target: String) throws {
         if source == target {
             throw I18nError("error.category.mergeSelf", [:], "Cannot merge a category into itself")
         }
         try assertNotSystem(db, source)
         try assertNotSystem(db, target)
-        guard let sKind = try String.fetchOne(db, sql: "SELECT kind FROM categories WHERE id = ?", arguments: [source]),
-              let tKind = try String.fetchOne(db, sql: "SELECT kind FROM categories WHERE id = ?", arguments: [target]) else {
+        guard let s = try Row.fetchOne(db, sql: "SELECT kind, ledger_id FROM categories WHERE id = ?", arguments: [source]),
+              let t = try Row.fetchOne(db, sql: "SELECT kind, ledger_id FROM categories WHERE id = ?", arguments: [target]) else {
             throw I18nError("error.notFound.category", [:], "Category does not exist")
         }
+        if (s["ledger_id"] as String) != (t["ledger_id"] as String) {
+            throw I18nError("error.category.otherLedger", [:], "Category belongs to a different ledger")
+        }
+        let sKind: String = s["kind"]
+        let tKind: String = t["kind"]
         if sKind != tKind {
             throw I18nError("error.category.mergeKind", [:], "Categories must be the same type to merge")
         }

@@ -755,6 +755,15 @@ public enum Entries {
 
         var legs = try resolveLegs(db, e.ledgerId, e.date, base, e.legs, e.kind)
         if case .category(let autoCat) = e.autoBalance {
+            if let cid = autoCat {
+                guard let catLedger = try String.fetchOne(db, sql:
+                    "SELECT ledger_id FROM categories WHERE id = ?", arguments: [cid]) else {
+                    throw I18nError("error.notFound.category", [:], "Category does not exist")
+                }
+                if catLedger != e.ledgerId {
+                    throw I18nError("error.category.otherLedger", [:], "Category belongs to a different ledger")
+                }
+            }
             let acctSum = Currencies.roundToMinorUnits(legs.filter { $0.accountId != nil }.reduce(0.0) { $0 + $1.amountBase }, for: base)
             legs.append(categoryLeg(nil, autoCat, Currencies.roundToMinorUnits(-acctSum, for: base), base, nil))
         }

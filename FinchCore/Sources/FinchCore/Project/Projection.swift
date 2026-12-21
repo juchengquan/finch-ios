@@ -41,11 +41,15 @@ public enum Projection {
         }
     }
 
-    /// The 15-table CANONICAL_TABLES (metadata.ts:47) — the `db.row_counts` keys.
+    /// The 18-table CANONICAL_TABLES (metadata.ts) — the `db.row_counts` keys,
+    /// the contract dump's tables and the checksum's coverage. The first 15 are the
+    /// pre-#1018 list, frozen in that order (Checksum.legacyTables); new tables are
+    /// appended after `app_state`, never inserted or reordered.
     public static let canonicalTables = [
         "ledgers", "account_groups", "accounts", "categories", "counterparties",
         "entries", "postings", "entry_tags", "entry_attachments", "budgets",
         "tags", "scheduled_templates", "scheduled_splits", "exchange_rates", "app_state",
+        "holdings", "rules", "budget_groups",
     ]
 
     public static func rowCounts(dbQueue: DatabaseQueue) throws -> [String: Int] {

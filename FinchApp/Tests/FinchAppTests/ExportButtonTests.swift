@@ -50,6 +50,35 @@ final class ExportButtonTests: XCTestCase {
         try? FileManager.default.removeItem(at: abs)   // tidy the shared attachments dir
     }
 
+    /// #1018: a new export stamps the 18-table checksum and includes the three
+    /// newly covered tables in `db.row_counts`; the digest matches the database.
+    @MainActor
+    func test_buildPackStampsThe18TableChecksum() async throws {
+        let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
+        let store = FinchStore()
+        try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
+
+        let parsed = try Pack.parse(try await store.buildPack())
+        XCTAssertEqual(parsed.manifest.db.rowCounts.count, 18)
+        for table in ["holdings", "rules", "budget_groups"] {
+            XCTAssertNotNil(parsed.manifest.db.rowCounts[table], "row_counts missing \(table)")
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export-checksum-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let extracted = try Pack.extract(parsed, to: dir)
+        let q = try DatabaseQueue(path: extracted.dbPath.path)
+        defer { try? q.close() }
+        try await q.read { db in
+            let stored = try Checksum.stored(in: db)
+            XCTAssertNotNil(stored, "a new export must stamp db_metadata.checksum")
+            XCTAssertEqual(stored, try Checksum.compute(db))
+            XCTAssertNotEqual(stored, try Checksum.compute(db, tables: Checksum.legacyTables))
+            XCTAssertTrue(try Checksum.verifyStored(db))
+        }
+    }
+
     /// S6 of the version-checks design (§3.1): the manifest copies the versions from
     /// the exported database, never this app's constants. A file a newer finch
     /// stamped, with a floor this build admits, exports as that file.

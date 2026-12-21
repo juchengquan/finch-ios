@@ -71,9 +71,12 @@ function readManifest(target: string): Manifest | null {
   return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as Manifest) : null;
 }
 
-/** Compares the target's disk (not just its manifest) with what finch has now. */
+/** Compares the target's disk (not just its manifest) with what finch has now.
+ *  `removed` is deduplicated: a stale file can appear both in the manifest and
+ *  under contract/ on disk, and was collected twice before. */
 function diff(target: string, planMap: Map<string, string>, have: Manifest | null) {
-  const added: string[] = [], changed: string[] = [], removed: string[] = [];
+  const added: string[] = [], changed: string[] = [];
+  const removed = new Set<string>();
   const want = new Map<string, string>();
   for (const [rel, src] of planMap) want.set(rel, sha256(src));
 
@@ -83,15 +86,30 @@ function diff(target: string, planMap: Map<string, string>, have: Manifest | nul
     else if (sha256(dst) !== hash) changed.push(rel);
   }
   for (const rel of Object.keys(have?.files ?? {}).sort()) {
-    if (!want.has(rel) && existsSync(join(target, rel))) removed.push(rel);
+    if (!want.has(rel) && existsSync(join(target, rel))) removed.add(rel);
   }
   // Anything under contract/ that finch does not have was added in the target;
   // scripts/check-sync.py fails on it, so a sync clears it.
   for (const rel of filesUnder(join(target, 'contract'))) {
     const full = `contract/${rel}`;
-    if (full !== MANIFEST && !want.has(full)) removed.push(full);
+    if (full !== MANIFEST && !want.has(full)) removed.add(full);
   }
-  return { want, added, changed, removed };
+  // A present SYNCED.json that disagrees with the files on disk (a stale hash,
+  // a listed path finch no longer carries, a missing entry) is out of sync too.
+  const manifestIssues: string[] = [];
+  if (have) {
+    const listed = have.files ?? {};
+    for (const rel of Object.keys(listed).sort()) {
+      if (!want.has(rel)) { manifestIssues.push(`extra manifest entry ${rel}`); continue; }
+      const dst = join(target, rel);
+      if (!existsSync(dst)) manifestIssues.push(`manifest entry has no file ${rel}`);
+      else if (sha256(dst) !== listed[rel]) manifestIssues.push(`manifest hash mismatch ${rel}`);
+    }
+    for (const rel of [...want.keys()].sort()) {
+      if (!(rel in listed) && existsSync(join(target, rel))) manifestIssues.push(`missing manifest entry ${rel}`);
+    }
+  }
+  return { want, added, changed, removed: [...removed].sort(), manifestIssues };
 }
 
 function main() {
@@ -114,18 +132,23 @@ function main() {
 
   const planMap = plan();
   const have = readManifest(target);
-  const { want, added, changed, removed } = diff(target, planMap, have);
+  const { want, added, changed, removed, manifestIssues } = diff(target, planMap, have);
   const total = added.length + changed.length + removed.length;
 
   if (status) {
     if (have && have.finch_commit !== commit) {
       console.log(`target synced from finch ${have.finch_commit.slice(0, 12)}; finch is at ${commit.slice(0, 12)}`);
     }
+    if (!have) console.log(`  missing       ${MANIFEST}`);
     for (const rel of added) console.log(`  would add     ${rel}`);
     for (const rel of changed) console.log(`  would change  ${rel}`);
     for (const rel of removed) console.log(`  would remove  ${rel}`);
-    console.log(total === 0 ? 'in sync' : `${total} difference(s)`);
-    process.exit(total === 0 ? 0 : 1);
+    for (const issue of manifestIssues) console.log(`  manifest      ${issue}`);
+    // A target with no manifest is not in sync even when every file matches:
+    // check-sync.py needs the hashes, and the next sync writes them.
+    const differences = total + (have ? 0 : 1) + manifestIssues.length;
+    console.log(differences === 0 ? 'in sync' : `${differences} difference(s)`);
+    process.exit(differences === 0 ? 0 : 1);
   }
 
   for (const [rel, src] of planMap) {
@@ -133,7 +156,7 @@ function main() {
     mkdirSync(dirname(dst), { recursive: true });
     copyFileSync(src, dst);
   }
-  for (const rel of removed) rmSync(join(target, rel));
+  for (const rel of removed) rmSync(join(target, rel), { force: true });
   const files: Record<string, string> = {};
   for (const rel of [...want.keys()].sort()) files[rel] = want.get(rel)!;
   writeFileSync(join(target, MANIFEST), JSON.stringify({ finch_commit: commit, files }, null, 2) + '\n');

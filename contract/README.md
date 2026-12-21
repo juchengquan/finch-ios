@@ -15,6 +15,23 @@ description of that file they both follow. The full design is
 | `fixtures/` | Test vectors both apps run, and the era corpus (`fixtures/eras/`). |
 | `tools/generate.ts` | The generator. |
 
+## The backup checksum
+
+Both apps stamp `db_metadata.checksum` on export over a deterministic row dump
+of the canonical tables and verify it on import. New exports cover all **18**
+canonical tables, in this order:
+
+`ledgers, account_groups, accounts, categories, counterparties, entries,
+postings, entry_tags, entry_attachments, budgets, tags, scheduled_templates,
+scheduled_splits, exchange_rates, app_state, holdings, rules, budget_groups`.
+
+Packs exported before `holdings`, `rules` and `budget_groups` were added carry
+the **frozen 15-table legacy order** — the first fifteen names above, ending
+at `app_state`. New tables are always appended after `app_state`; never insert
+into or reorder the list. Verification is version-aware and accepts **either**
+digest: the 18-table one for new exports, or the legacy 15-table one for old
+packs. Both engines implement the same lists and the same accept-either check.
+
 ## Change the schema
 
 Never edit an app's copy. Edit `contract/`, then from the repo root:

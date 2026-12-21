@@ -1,5 +1,6 @@
 {
   "_comment": "Hand-authored zh-Hans, the only translation source for build-xcstrings.ts. Keys are the compiler-extracted source strings (with %@/%lld/%1$@ format specifiers). Terminology matches the web: 账户/预算/交易/账本/商户/类别/标签/计划/汇率/持仓/对账/净资产/待处理/已清算.",
+  "Checksum mismatch — file may be corrupted or tampered with.": "校验和不匹配 — 文件可能已损坏或被篡改。",
   "Add at least one action.": "请至少添加一个动作",
   "Add at least one condition.": "请至少添加一个条件",
   "Back": "返回",

@@ -22,9 +22,10 @@ public enum DownSync {
     /// — the upload's list too (`CloudKitBootstrap.tables`). `app_state` and
     /// `db_metadata` are excluded: per-device, never synced.
     ///
-    /// Wider than the web's 15 canonical tables: budget groups, rules and holdings
-    /// are the user's data as well. Without `budget_groups` a budget in a group
-    /// failed its foreign key and rolled the whole seed back.
+    /// Covers every canonical table the web knows (18 since #1018), including
+    /// budget groups, rules and holdings; the user's data lives in all of them.
+    /// Without `budget_groups` a budget in a group failed its foreign key and
+    /// rolled the whole seed back.
     public static let insertOrder = [
         "ledgers",
         "account_groups", "budget_groups", "categories", "counterparties", "tags", "exchange_rates",

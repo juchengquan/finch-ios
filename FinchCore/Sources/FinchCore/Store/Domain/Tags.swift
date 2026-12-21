@@ -106,13 +106,21 @@ public enum Tags {
         }
     }
 
-    /// Guards for a single source→target merge (self, existence). Read-only.
+    /// Guards for a single source→target merge (self, existence, same ledger).
+    /// Read-only.
     private static func validateMerge(_ db: Database, source: String, target: String) throws {
         if source == target {
             throw I18nError("error.tag.mergeSelf", [:], "Cannot merge a tag into itself")
         }
-        for id in [source, target] where try Int.fetchOne(db, sql: "SELECT 1 FROM tags WHERE id = ?", arguments: [id]) == nil {
-            throw I18nError("error.notFound.tag", [:], "Tag does not exist")
+        var ledgers: [String: String] = [:]
+        for id in [source, target] {
+            guard let ledgerId = try String.fetchOne(db, sql: "SELECT ledger_id FROM tags WHERE id = ?", arguments: [id]) else {
+                throw I18nError("error.notFound.tag", [:], "Tag does not exist")
+            }
+            ledgers[id] = ledgerId
+        }
+        if ledgers[source] != ledgers[target] {
+            throw I18nError("error.tag.otherLedger", [:], "Tag belongs to a different ledger")
         }
     }
 

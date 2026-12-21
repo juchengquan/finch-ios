@@ -163,10 +163,26 @@ extension FinchStore {
         let stagedQueue: DatabaseQueue
         do {
             stagedQueue = try DatabaseQueue(path: extracted.dbPath.path)
+            // The checksum covers the file as it was exported, before any upgrade
+            // changes it. Version-aware: a pre-#1018 pack carries the 15-table
+            // digest, a new one the 18-table digest; either matching is accepted.
+            // Then clear it so the live ledger never carries one that a later edit
+            // makes stale (an as-is copy of it would be refused forever).
+            if try Checksum.stored(in: stagedQueue) != nil {
+                guard try stagedQueue.read({ try Checksum.verifyStored($0) }) else {
+                    try? stagedQueue.close()
+                    throw PackError.checksumMismatch
+                }
+                try stagedQueue.write { db in
+                    try db.execute(sql: "UPDATE db_metadata SET checksum = NULL WHERE id = 1")
+                }
+            }
             try Migrations.runAll(on: stagedQueue, purpose: .import)
         } catch let tooNew as LoweredRecovery.ImportTooNew {
             // Last upgraded by a finch newer than this one: this build can't recover it.
             throw ImportRefused(refusal: .needsNewerApp(floor: tooNew.contractVersion))
+        } catch let e as PackError {
+            throw e
         } catch {
             throw PackError.migrationFailed("open+migrate: \(error)")
         }
@@ -437,20 +453,24 @@ extension FinchStore {
                                       attachments: [Pack.BuildInput.AttachmentFile]) throws -> Data {
         // 2. open the clone, stamp export metadata + checkpoint the WAL.
         let clone = try DatabaseQueue(path: cloneURL.path)
-        let rowCounts = try Projection.rowCounts(dbQueue: clone)   // 15 canonical tables
+        let rowCounts = try Projection.rowCounts(dbQueue: clone)   // 18 canonical tables
         // The versions the clone carries, never this app's constants (S6): a file a
         // newer finch stamped exports as that file.
         let versions = try clone.read { try Pack.ExportVersions.read($0) }
         let exportedAt = ISO8601DateFormatter().string(from: Date())
         let rowCountsJSON = String(
             data: try JSONSerialization.data(withJSONObject: rowCounts), encoding: .utf8) ?? "{}"
+        // The checksum covers the 18 canonical tables (Checksum.swift, the web's
+        // computeChecksum); it excludes db_metadata, so computing it before the
+        // stamp below is the same as after.
+        let checksum = try Checksum.compute(clone)
         // Stamp + checkpoint without a transaction (wal_checkpoint can't run
         // inside one); each statement auto-commits.
         try clone.writeWithoutTransaction { db in
             try db.execute(sql: """
-                UPDATE db_metadata SET exported_at = ?, exported_from = ?, row_counts = ?, updated_at = ?
+                UPDATE db_metadata SET exported_at = ?, exported_from = ?, row_counts = ?, checksum = ?, updated_at = ?
                  WHERE id = 1
-                """, arguments: [exportedAt, "ios", rowCountsJSON, exportedAt])
+                """, arguments: [exportedAt, "ios", rowCountsJSON, checksum, exportedAt])
             try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")  // self-contained single file
         }
         try clone.close()
@@ -809,6 +829,20 @@ enum UnopenedCopies {
                 try fm.copyItem(atPath: file.path + sfx, toPath: db.path + sfx)
             }
             let queue = try DatabaseQueue(path: db.path)
+            // An as-is copy describes a ledger only as it stands now: a checksum an
+            // earlier export stamped vouches for other bytes, and the importer would
+            // refuse it forever once the ledger has changed. Clear it when the copy
+            // has the column; the checksum excludes db_metadata, so nothing else
+            // changes. Mirrors the web's clearChecksum (as-is-copy.ts).
+            let hasChecksum = (try? queue.read { db in
+                try db.tableExists("db_metadata")
+                    && db.columns(in: "db_metadata").contains(where: { $0.name == "checksum" })
+            }) ?? false
+            if hasChecksum {
+                _ = try? queue.writeWithoutTransaction { conn in
+                    try conn.execute(sql: "UPDATE db_metadata SET checksum = NULL WHERE id = 1")
+                }
+            }
             // (busy, log frames, checkpointed frames): busy means not every frame went in.
             let busy = try queue.writeWithoutTransaction { conn in
                 try Int.fetchOne(conn, sql: "PRAGMA wal_checkpoint(TRUNCATE)")

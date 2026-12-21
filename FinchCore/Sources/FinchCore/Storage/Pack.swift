@@ -280,6 +280,10 @@ public enum PackError: Error, Equatable {
     case migrationFailed(String)
     case swapFailed(String)
     case exportFailed(String)
+    /// The backup's `db_metadata.checksum` matched neither the current 18-table
+    /// digest nor the pre-#1018 15-table digest: the file may be corrupted or
+    /// tampered with.
+    case checksumMismatch
 }
 
 // MARK: - Manifest wire types (NESTED, snake_case via explicit CodingKeys)

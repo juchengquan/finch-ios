@@ -491,10 +491,11 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// so is any occurrence after today: there is no sheet here to confirm a date, the
     /// rule `ScheduledPoster.postNow` applies to its silent path.
     ///
-    /// When auto-post already added the occurrence, it is sitting in To confirm as a
-    /// pending row, and confirming THAT is what the button says; posting would add a
-    /// second one. The planner does not remind about auto-post templates, but an
-    /// alert delivered before the switch was turned on can still be tapped.
+    /// When the occurrence already has a row, this acts on THAT row instead of
+    /// posting a second one: a pending row (an `auto_post = 0` template, or an older
+    /// build) is confirmed, and a row already booked confirmed is refused as posted.
+    /// The planner does not remind about auto-post templates, but an alert delivered
+    /// before the switch was turned on can still be tapped.
     ///
     /// `occurrence` is nil only on a reminder delivered by an earlier build. That one
     /// resolves as before — the oldest waiting row, else the occurrence Post would

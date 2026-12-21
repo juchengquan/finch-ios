@@ -262,22 +262,23 @@ struct ScheduledSheet: View {
     /// switch would promise something that never happens.
     private var isVariableAmount: Bool { amount.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// What switching it on does, which differs by kind (design decision 25): income
-    /// and expenses wait for review; a transfer between your own accounts is simply
-    /// recorded.
+    /// What the switch decides, for every kind alike: ON books each due occurrence
+    /// confirmed; OFF materializes it pending, waiting in To confirm.
     ///
-    /// Auto-post covers what falls due from the day it is switched on and never
+    /// The generator covers what falls due from the day it first runs and never
     /// back-fills (`Scheduled.autoPostDue`), so a start in the past says so: the
     /// occurrences before today are not added, and the switch would otherwise read
     /// as a promise to catch them up.
     private var autoPostHelp: LocalizedStringKey {
         if isVariableAmount { return "Needs a fixed amount." }
-        if startsBeforeToday && !(template?.postsAutomatically ?? false) {
-            return kind == .transfer
+        if autoPost {
+            return startsBeforeToday
                 ? "From today on, each one is recorded on its due date. Earlier ones aren't added."
-                : "From today on, each one waits in To confirm on its due date. Earlier ones aren't added."
+                : "Each one is recorded on its due date."
         }
-        return kind == .transfer ? "Each one is recorded on its due date." : "Each one waits in To confirm on its due date."
+        return startsBeforeToday
+            ? "From today on, each one waits in To confirm on its due date. Earlier ones aren't added."
+            : "Each one waits in To confirm on its due date."
     }
 
     /// Whether the schedule starts before today — when it can have occurrences that

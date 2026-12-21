@@ -35,6 +35,9 @@ enum RestoreWording {
         if case PackError.migrationFailed = error {
             return String(localized: "This version of finch can't open this backup. Update finch, then try again.")
         }
+        if case PackError.checksumMismatch = error {
+            return String(localized: "Checksum mismatch — file may be corrupted or tampered with.")
+        }
         if error is UnopenedCopies.CopyFailed {
             return String(localized: "finch couldn't keep a copy of your current data, so nothing was replaced. Free up some space and try again.")
         }

@@ -37,9 +37,10 @@ final class ProjectionParityTests: XCTestCase {
         // Grain sanity: one Tx per account-leg posting, opening excluded.
         XCTAssertEqual(actual.count, 3)
         XCTAssertTrue(actual.allSatisfy { $0.category == "c1" && $0.ledgerId == "l1" })
-        // rowCounts uses the 15 canonical tables.
+        // rowCounts uses the 18 canonical tables (holdings, rules and budget_groups
+        // were appended after app_state in #1018).
         let counts = try Projection.rowCounts(dbQueue: dbQueue)
-        XCTAssertEqual(counts.count, 15)
+        XCTAssertEqual(counts.count, 18)
         XCTAssertEqual(counts["entries"], 3)
         XCTAssertEqual(counts["postings"], 6)  // 3 entries × (account leg + category leg)
     }

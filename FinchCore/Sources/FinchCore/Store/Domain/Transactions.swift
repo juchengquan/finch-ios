@@ -707,7 +707,28 @@ public enum Transactions {
     static func setTransactionTags(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let id: String; let tagIds: [String] }
         let a = try args.to(A.self)
-        let entryId = try Entries.resolveEntryRef(db, a.id)?.entryId ?? a.id
+        // Resolve account-posting id → entry id.
+        guard let ref = try Entries.resolveEntryRef(db, a.id) else {
+            throw I18nError("error.notFound.transaction", [:], "Transaction not found")
+        }
+        let entryId = ref.entryId
+        guard let ledgerId = try String.fetchOne(db, sql: "SELECT ledger_id FROM entries WHERE id = ?",
+                                                 arguments: [entryId]) else {
+            throw I18nError("error.notFound.transaction", [:], "Transaction not found")
+        }
+        // Validate every tag before touching the entry's tags: a cross-ledger or
+        // unknown tag used to be written, and the audit then refused the entry's
+        // own backup on import.
+        var seen = Set<String>()
+        for tagId in a.tagIds where seen.insert(tagId).inserted {
+            guard let tagLedger = try String.fetchOne(db, sql: "SELECT ledger_id FROM tags WHERE id = ?",
+                                                      arguments: [tagId]) else {
+                throw I18nError("error.notFound.tag", [:], "Tag does not exist")
+            }
+            if tagLedger != ledgerId {
+                throw I18nError("error.tag.otherLedger", [:], "Tag belongs to a different ledger")
+            }
+        }
         try db.execute(sql: "DELETE FROM entry_tags WHERE entry_id = ?", arguments: [entryId])
         for tagId in a.tagIds {
             try db.execute(sql: "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)", arguments: [entryId, tagId])

@@ -1,5 +1,5 @@
 {
-  "finch_commit": "90151a22f85c50a07dcb4c747ebdb18c3255a058",
+  "finch_commit": "ce1340177c0076e0c67e13fed3187716b728926c",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "cb16ad571f48859b0c4f5c76dc7c095053bf43acb19f02d4f726c03405949548",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "2db4330baa08d0ca7131d002f2838ac22e97e78c2c4d6a8164358c59224e8c54",
@@ -131,7 +131,7 @@
     "FinchCore/Tests/ParityTests/Fixtures/selectors/weeklyDigest/weeklyDigest__ios-rows.json": "d91ad4f4755824fdb8300a082605f4da73ed3397aeb74a2e6fb4a20390478318",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/weeklyDigest/weeklyDigest__split-tender-biggest.json": "527ba709fdd0ce997414b6e33d1f26e3a91f77adb34ed7638d25af163270f750",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/whatIfBaseline/whatIfBaseline__ios-rows.json": "1e16ba77dfd381e6af551cad20432d7abadd65db0ef686980f7314d8e0d9a33a",
-    "FinchCore/Tests/ParityTests/Fixtures/writeparity/sequence.json": "ddd328c4549d892113efff36d9dbebbcc9f3c09919f10e1890c442963d13304f",
+    "FinchCore/Tests/ParityTests/Fixtures/writeparity/sequence.json": "7c03c8aa1b5e1cd640b71e8ff8a6f46147e2e8902adc123fa49b247a3807153c",
     "contract/README.md": "c216525f459c5fec951f62a7980997fca3b582832501931f9cfa938029ece1dc",
     "contract/baseline.sql": "41b7bca0ac61e8cd962361427b1c997dc3cbbcf10a14ed44b9c857cca09fd110",
     "contract/fixtures/canonical-json.json": "7b5a508ad00f75054fac75aa92efeaa9a9712b58eec0c1a7b34e051bdfb6f222",

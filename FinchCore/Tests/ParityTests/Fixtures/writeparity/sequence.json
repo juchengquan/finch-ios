@@ -1936,8 +1936,8 @@
             "currency": "USD",
             "amount_base": "-4545.450000",
             "exchange_rate": "0.909091",
-            "orig_amount": "-2000.000000",
-            "orig_currency": "JPY",
+            "orig_amount": null,
+            "orig_currency": null,
             "memo": null,
             "cleared": false,
             "sort_order": 0

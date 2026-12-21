@@ -1,5 +1,5 @@
 {
-  "finch_commit": "a30a08855565d83bab32351d2128a1acabdfa3e5",
+  "finch_commit": "e54a6dbda80ce017b0b8edfb9a22945a1a0150b4",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "cb16ad571f48859b0c4f5c76dc7c095053bf43acb19f02d4f726c03405949548",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "2db4330baa08d0ca7131d002f2838ac22e97e78c2c4d6a8164358c59224e8c54",
@@ -85,7 +85,7 @@
     "FinchCore/Tests/ParityTests/Fixtures/selectors/incomeCategoryFlow/incomeCategoryFlow__income-vs-spend.json": "1bb1312431f4ca032b5a43f319e33acc0cb66d08c8d5afe5ff6f625c7588c580",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/incomeCategoryFlow/incomeCategoryFlow__ios-rows.json": "054876421396760b495ff2a1cb5fb1135b44f45ee338c5254221dbf294bf4704",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/investmentAccountTotal/investmentAccountTotal__investment.json": "55b436f9147f6842db0da4e55f8ce587bab5e570e84897b8e990631a9df8b7bc",
-    "FinchCore/Tests/ParityTests/Fixtures/selectors/investmentAccountTotal/investmentAccountTotal__non-investment.json": "af3bcf0aad20b80bf0f056345fedab8d216ecaebc52bba581dbeaba359ec7c06",
+    "FinchCore/Tests/ParityTests/Fixtures/selectors/investmentAccountTotal/investmentAccountTotal__non-investment.json": "fe1bc759ecacc619f4b54a63212c3416c26d3d8937b52b02f64d9ca04c076f0e",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/latestRateMap/latestRateMap__skips-derived.json": "2db29949a42c54f6a8d1fa7f279c01806a3fecddc23a6afb76a3ab4b1fca6342",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/merchantStats/merchantStats__ios-rows.json": "4ddd5b221a1cf7d06240045a31bbc13573dd0c3d141c0bf7e5f2a67c4d12f868",
     "FinchCore/Tests/ParityTests/Fixtures/selectors/merchantStats/merchantStats__split-tender.json": "5a0400a6b4517f508da0b18a72b67878dca1deb55282bd8d72baddca2327e90a",

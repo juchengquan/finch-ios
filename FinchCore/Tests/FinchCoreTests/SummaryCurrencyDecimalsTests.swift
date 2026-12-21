@@ -89,4 +89,20 @@ final class SummaryCurrencyDecimalsTests: XCTestCase {
         let y = holding(shares: 3, costBasis: 0, currency: "JPY", lastPrice: 333.4)
         XCTAssertEqual(Selectors.holdingValue(y), 1000) // whole yen, not 1000.2
     }
+
+    /// #1020: the holdings gate is "investment OR this account holds positions",
+    /// not the account type alone. A savings account with holdings shows them.
+    func test_investmentAccountTotal_showsHoldingsOnANonInvestmentAccount() {
+        let h = holding(shares: 10, costBasis: 1000, currency: "USD", lastPrice: 120)
+        XCTAssertTrue(Selectors.accountShowsHoldings("savings", [h], "a1"))
+        XCTAssertEqual(Selectors.investmentAccountTotal(account(5000, type: "savings"), [h]), 6200)
+        // No holdings of its own: the savings account stays cash.
+        XCTAssertFalse(Selectors.accountShowsHoldings("savings", [], "a1"))
+        XCTAssertEqual(Selectors.investmentAccountTotal(account(5000, type: "savings"), []), 5000)
+        // Another account's holding does not count.
+        let other = AccountRow(id: "a2", balance: 5000, currency: "USD", type: "savings")
+        XCTAssertEqual(Selectors.investmentAccountTotal(other, [h]), 5000)
+        // Investment accounts always show holdings.
+        XCTAssertTrue(Selectors.accountShowsHoldings("investment", [], "a1"))
+    }
 }

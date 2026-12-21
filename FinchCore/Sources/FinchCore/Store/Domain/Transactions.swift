@@ -570,7 +570,16 @@ public enum Transactions {
         } else if willRelock {
             let conv = try Entries.convertToBase(db, nativeTyped, patchCcy, base, effectiveDate)
             nativeAmount = nativeTyped; amountBase = conv.amountBase; rate = conv.rate
-            origAmount = oldAcct["orig_amount"]; origCurrency = oldAcct["orig_currency"]
+            // An edited amount or currency is now in the account's currency: the
+            // old orig_* pair described the replaced figure, so clear it rather
+            // than carrying stale data over. A date-only re-lock (or an account
+            // move without a money patch) keeps the typed figure, which is still
+            // what was entered. Mirrors the web's updateTransaction.
+            if has("amount") || has("currency") {
+                origAmount = nil; origCurrency = nil
+            } else {
+                origAmount = oldAcct["orig_amount"]; origCurrency = oldAcct["orig_currency"]
+            }
         } else {
             nativeAmount = nativeTyped; amountBase = oldAcct["amount_base"]; rate = oldAcct["exchange_rate"]
             origAmount = oldAcct["orig_amount"]; origCurrency = oldAcct["orig_currency"]

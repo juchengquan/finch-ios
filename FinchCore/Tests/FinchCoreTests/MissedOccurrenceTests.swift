@@ -356,11 +356,18 @@ final class MissedOccurrenceTests: XCTestCase {
         XCTAssertEqual(try q.read { try AutoPostSince.load($0) }, [:])
     }
 
-    /// The parity action writes none of it.
-    func test_theParityGenerator_recordsNoSince() throws {
+    /// The web's generator records it too. Its first run, with no mark, catches up
+    /// from the start, so it covers a template from there; a later run from its floor.
+    func test_theParityGenerator_recordsTheDayItCoversFrom() throws {
         let q = try seeded()
         try create(q)
-        try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-03-20")]))
-        XCTAssertNil(try q.read { try AppDomain.getAppState($0, AutoPostSince.stateKey) })
+        func load(_ today: String) throws {
+            try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string(today)]))
+        }
+        try load("2026-03-20")
+        XCTAssertEqual(try q.read { try AutoPostSince.load($0) }, ["s1": "2026-01-15"])
+        try create(q, extra: ["id": .string("s2")])
+        try load("2026-03-25")
+        XCTAssertEqual(try q.read { try AutoPostSince.load($0) }, ["s1": "2026-01-15", "s2": "2026-03-21"])
     }
 }

@@ -1341,7 +1341,7 @@
     {
       "action": "generateDueScheduled",
       "args": {
-        "today": "2026-01-05",
+        "today": "2026-05-05",
         "time": "09:00"
       }
     },
@@ -1463,182 +1463,6 @@
   ],
   "expected": {
     "entries": [
-      {
-        "ledger_id": "personal",
-        "date": "2026-01-01",
-        "time": "09:00",
-        "description": "Auto bill",
-        "kind": "expense",
-        "status": "confirmed",
-        "counterparty_id": null,
-        "refunded_entry_id": null,
-        "source_template_id": "s-auto",
-        "occurrence_date": "2026-01-01",
-        "notes": null,
-        "applied_rule_ids": null,
-        "reviewed": false,
-        "sealed": 1,
-        "postings": [
-          {
-            "account_id": "a2",
-            "category_id": null,
-            "amount": "-30.000000",
-            "currency": "USD",
-            "amount_base": "-27.780000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": null,
-            "cleared": false,
-            "sort_order": 0
-          },
-          {
-            "account_id": null,
-            "category_id": null,
-            "amount": "27.780000",
-            "currency": "EUR",
-            "amount_base": "27.780000",
-            "exchange_rate": "1.000000",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": null,
-            "cleared": false,
-            "sort_order": 1
-          }
-        ]
-      },
-      {
-        "ledger_id": "personal",
-        "date": "2026-01-01",
-        "time": "09:00",
-        "description": "Manual bill",
-        "kind": "expense",
-        "status": "pending",
-        "counterparty_id": null,
-        "refunded_entry_id": null,
-        "source_template_id": "s-manual",
-        "occurrence_date": "2026-01-01",
-        "notes": null,
-        "applied_rule_ids": null,
-        "reviewed": false,
-        "sealed": 1,
-        "postings": [
-          {
-            "account_id": "a2",
-            "category_id": null,
-            "amount": "-20.000000",
-            "currency": "USD",
-            "amount_base": "-18.520000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": null,
-            "cleared": false,
-            "sort_order": 0
-          },
-          {
-            "account_id": null,
-            "category_id": null,
-            "amount": "18.520000",
-            "currency": "EUR",
-            "amount_base": "18.520000",
-            "exchange_rate": "1.000000",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": null,
-            "cleared": false,
-            "sort_order": 1
-          }
-        ]
-      },
-      {
-        "ledger_id": "personal",
-        "date": "2026-01-01",
-        "time": "09:00",
-        "description": "Transfer",
-        "kind": "transfer",
-        "status": "pending",
-        "counterparty_id": null,
-        "refunded_entry_id": null,
-        "source_template_id": "s-manual-xfer",
-        "occurrence_date": "2026-01-01",
-        "notes": "Manual sweep",
-        "applied_rule_ids": null,
-        "reviewed": false,
-        "sealed": 1,
-        "postings": [
-          {
-            "account_id": "a1",
-            "category_id": null,
-            "amount": "-15.000000",
-            "currency": "USD",
-            "amount_base": "-13.890000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": "Transfer to Savings",
-            "cleared": false,
-            "sort_order": 0
-          },
-          {
-            "account_id": "a2",
-            "category_id": null,
-            "amount": "15.000000",
-            "currency": "USD",
-            "amount_base": "13.890000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": "Transfer from Checking",
-            "cleared": false,
-            "sort_order": 1
-          }
-        ]
-      },
-      {
-        "ledger_id": "personal",
-        "date": "2026-01-01",
-        "time": "09:00",
-        "description": "Transfer",
-        "kind": "transfer",
-        "status": "confirmed",
-        "counterparty_id": null,
-        "refunded_entry_id": null,
-        "source_template_id": "s-auto-xfer",
-        "occurrence_date": "2026-01-01",
-        "notes": "Auto sweep",
-        "applied_rule_ids": null,
-        "reviewed": false,
-        "sealed": 1,
-        "postings": [
-          {
-            "account_id": "a1",
-            "category_id": null,
-            "amount": "-10.000000",
-            "currency": "USD",
-            "amount_base": "-9.260000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": "Transfer to Savings",
-            "cleared": false,
-            "sort_order": 0
-          },
-          {
-            "account_id": "a2",
-            "category_id": null,
-            "amount": "10.000000",
-            "currency": "USD",
-            "amount_base": "9.260000",
-            "exchange_rate": "0.925926",
-            "orig_amount": null,
-            "orig_currency": null,
-            "memo": "Transfer from Checking",
-            "cleared": false,
-            "sort_order": 1
-          }
-        ]
-      },
       {
         "ledger_id": "personal",
         "date": "2026-01-15",
@@ -1774,6 +1598,50 @@
       {
         "ledger_id": "personal",
         "date": "2026-05-01",
+        "time": "09:00",
+        "description": "Auto bill",
+        "kind": "expense",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": "s-auto",
+        "occurrence_date": "2026-05-01",
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "-30.000000",
+            "currency": "USD",
+            "amount_base": "-27.270000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": null,
+            "amount": "27.270000",
+            "currency": "EUR",
+            "amount_base": "27.270000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "personal",
+        "date": "2026-05-01",
         "time": null,
         "description": "Coffee",
         "kind": "expense",
@@ -1810,6 +1678,138 @@
             "orig_amount": null,
             "orig_currency": null,
             "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "personal",
+        "date": "2026-05-01",
+        "time": "09:00",
+        "description": "Manual bill",
+        "kind": "expense",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": "s-manual",
+        "occurrence_date": "2026-05-01",
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "-20.000000",
+            "currency": "USD",
+            "amount_base": "-18.180000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": null,
+            "amount": "18.180000",
+            "currency": "EUR",
+            "amount_base": "18.180000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "personal",
+        "date": "2026-05-01",
+        "time": "09:00",
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": "s-manual-xfer",
+        "occurrence_date": "2026-05-01",
+        "notes": "Manual sweep",
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a1",
+            "category_id": null,
+            "amount": "-15.000000",
+            "currency": "USD",
+            "amount_base": "-13.640000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to Savings",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "15.000000",
+            "currency": "USD",
+            "amount_base": "13.640000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from Checking",
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "personal",
+        "date": "2026-05-01",
+        "time": "09:00",
+        "description": "Transfer",
+        "kind": "transfer",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": "s-auto-xfer",
+        "occurrence_date": "2026-05-01",
+        "notes": "Auto sweep",
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "a1",
+            "category_id": null,
+            "amount": "-10.000000",
+            "currency": "USD",
+            "amount_base": "-9.090000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer to Savings",
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": "a2",
+            "category_id": null,
+            "amount": "10.000000",
+            "currency": "USD",
+            "amount_base": "9.090000",
+            "exchange_rate": "0.909091",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": "Transfer from Checking",
             "cleared": false,
             "sort_order": 1
           }
@@ -4968,6 +4968,14 @@
       {
         "key": "displayCurrencyByLedger",
         "value": "{\"personal\":\"USD\"}"
+      },
+      {
+        "key": "scheduledAutoPostSince",
+        "value": "{\"s-auto\":\"2026-04-16\",\"s-auto-xfer\":\"2026-04-16\"}"
+      },
+      {
+        "key": "scheduledAutoPostThrough",
+        "value": "\"2026-05-05\""
       },
       {
         "key": "scheduledSkips",

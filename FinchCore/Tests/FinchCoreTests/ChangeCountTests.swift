@@ -62,6 +62,9 @@ final class ChangeCountTests: XCTestCase {
 
     func test_aUserActionThatChangesNothing_doesNotCount() throws {
         let q = try seeded()
+        // The day's first run moves the generator's mark, which is a change; the next
+        // one finds nothing to do.
+        try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-06-01")]))
         let before = try count(q)
         try Apply.apply(dbQueue: q, action: "bulkRecategorize", args: Args(["ids": .array([]), "categoryId": .null]))
         try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-06-01")]))

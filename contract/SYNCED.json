@@ -1,5 +1,5 @@
 {
-  "finch_commit": "e6c6287a899c2cdb605503adafc1c7ede54b2afe",
+  "finch_commit": "5a6a10c58db768e6688793760ea2e3fd0a3a840d",
   "files": {
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/dirty.finch": "cb16ad571f48859b0c4f5c76dc7c095053bf43acb19f02d4f726c03405949548",
     "FinchApp/Tests/FinchAppTests/Fixtures/roundtrip/sample.finch": "2db4330baa08d0ca7131d002f2838ac22e97e78c2c4d6a8164358c59224e8c54",

@@ -228,6 +228,8 @@ public enum Transactions {
         struct A: Decodable { let id: String }
         guard let ref = try Entries.resolveEntryRef(db, try args.to(A.self).id) else { return }
         try confirmWithLinkedHalf(db, ref.entryId, at: ISO8601DateFormatter().string(from: Date()))
+        // A budget period that closed without this transaction counts it from now on.
+        try Budgets.invalidateForEntry(db, ref.entryId)
     }
 
     /// Half of a transfer between ledgers confirms with its other half; the merchant
@@ -257,6 +259,7 @@ public enum Transactions {
                        arguments: [confirmedAt, counterpartyId, description, ref.entryId])
         // The other half, and the balances of both.
         try confirmWithLinkedHalf(db, ref.entryId, at: confirmedAt)
+        try Budgets.invalidateForEntry(db, ref.entryId)
     }
 
 
@@ -874,10 +877,12 @@ public enum Transactions {
             SELECT DISTINCT account_id FROM postings
              WHERE account_id IS NOT NULL AND entry_id IN (SELECT id FROM entries WHERE \(confirming))
             """, arguments: dueArgs + dueArgs)
+        let confirmed = try String.fetchAll(db, sql: "SELECT id FROM entries WHERE \(confirming)", arguments: dueArgs + dueArgs)
         try db.execute(sql: "UPDATE entries SET status = 'confirmed', confirmed_at = ?, updated_at = datetime('now') WHERE \(confirming)",
                        arguments: [ISO8601DateFormatter().string(from: Date())] + dueArgs + dueArgs)
         // Pending postings weren't in the cached balance (the trigger only fires
         // on confirmed inserts) — recompute each touched account.
         for acct in accts { try Entries.recomputeAccountFromPostings(db, acct) }
+        try Budgets.invalidateForEntries(db, confirmed)   // once for all of them
     }
 }

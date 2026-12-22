@@ -53,7 +53,10 @@ final class BudgetCrudTests: XCTestCase {
         ])]))
         try q.read { db in
             XCTAssertEqual(try String.fetchOne(db, sql: "SELECT frequency FROM budgets WHERE id='b1'"), "weekly")
-            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT start_date FROM budgets WHERE id='b1'"), "2026-06-01")
+            // It starts over at the week in progress (finch#1053).
+            let today = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT start_date FROM budgets WHERE id='b1'"),
+                           Selectors.cycleWindow("weekly", "2026-06-01", today).from)
             XCTAssertEqual(try Double.fetchOne(db, sql: "SELECT amount FROM budgets WHERE id='b1'") ?? 0, 80, accuracy: 0.001)
         }
     }

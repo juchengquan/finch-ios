@@ -6,26 +6,98 @@ import GRDB
 /// INSERT in Dedup.wrap for a friendly duplicate-name error.
 public enum Budgets {
 
-    /// Reset the cached rollover (last_rolled_period → NULL, carry_forward → 0)
-    /// on budgets whose category/account overlaps an edited transaction in a
-    /// period at-or-before the last rolled one — so budgetProgress (which adds
-    /// carry_forward) recomputes correctly. Port of lib/budgets/rollover.ts.
-    /// Mainly relevant for imported web data: iOS doesn't roll budgets itself,
-    /// so native budgets have a null last_rolled_period and are skipped.
-    static func invalidateRollover(_ db: Database, categoryIds: [String], accountIds: [String], earliestDate: String) throws {
-        guard !earliestDate.isEmpty else { return }
-        for b in try Row.fetchAll(db, sql: "SELECT id, frequency, start_date, last_rolled_period, account_ids, category_ids FROM budgets WHERE last_rolled_period IS NOT NULL") {
+    // MARK: Carry-over (port of the web's lib/budgets/rollover.ts)
+
+    /// The columns that say which periods a budget has.
+    private struct Cycle {
+        var frequency: String, startDate: String, endDate: String?, isRecurring: Int
+
+        init(frequency: String, startDate: String, endDate: String?, isRecurring: Int) {
+            self.frequency = frequency; self.startDate = startDate
+            self.endDate = endDate; self.isRecurring = isRecurring
+        }
+        init(_ b: Row) {
+            self.init(frequency: b["frequency"], startDate: b["start_date"], endDate: b["end_date"],
+                      isRecurring: (b["is_recurring"] as Int?) ?? 1)
+        }
+
+        /// Whether the web's rollover works on this budget: it repeats, has started and
+        /// has not ended. Any other keeps the carry-over it has: nothing would work it
+        /// out again after a reset (finch#1053).
+        func rolls(_ today: String) -> Bool {
+            if let endDate, !endDate.isEmpty, endDate < today { return false }
+            return isRecurring == 1 && startDate <= today
+        }
+
+        /// The first day of the period `day` falls in, which is also the period's name.
+        func period(of day: String) -> String { Selectors.cycleWindow(frequency, startDate, day).from }
+
+        private func period(before period: String) -> String {
+            self.period(of: Selectors.ymd(Selectors.addDays(Selectors.date(period), -1)))
+        }
+
+        /// The latest period of a running budget to have closed by `today`. Nil while its
+        /// first is open, and for a budget that isn't running.
+        func lastClosedPeriod(_ today: String) -> String? {
+            guard rolls(today) else { return nil }
+            let current = period(of: today)
+            return current == period(of: startDate) ? nil : period(before: current)
+        }
+
+        /// The start date a running budget starts over from: that of the period in
+        /// progress, so the closed ones are gone from every later count. A shortened one
+        /// (Feb 28 for a cycle on the 31st) would move the cycle to the 28th for good, so
+        /// then it is the last period before it to start on the cycle's own day. Any other
+        /// budget keeps its own.
+        func restartDate(_ today: String) -> String {
+            guard rolls(today) else { return startDate }
+            var start = period(of: today)
+            if ["monthly", "quarterly", "yearly"].contains(frequency) {
+                let day = period(of: startDate).suffix(2)
+                while start.suffix(2) != day { start = period(before: start) }
+            }
+            return start
+        }
+    }
+
+    /// Today as the engine stamps it: the UTC day, like the web's `nowIso()`.
+    private static func utcToday() -> String { String(ISO8601DateFormatter().string(from: Date()).prefix(10)) }
+
+    /// What one transaction touches (the web's `Touched`).
+    struct Touched { let date: String; let categoryIds: [String]; let accountIds: [String] }
+
+    /// Reset the cached rollover (last_rolled_period → NULL, carry_forward → 0) on
+    /// budgets that one of these transactions falls under, in a period at or before the
+    /// last rolled one. The web then replays the periods. iOS doesn't roll budgets
+    /// itself, so this matters for a ledger the web has opened; a budget made here has
+    /// a null last_rolled_period and is skipped.
+    ///
+    /// A budget that isn't running keeps what it has (`Cycle.rolls`). A write to many
+    /// rows hands them all over at once, so each budget is worked on once.
+    static func invalidateRollover(_ db: Database, _ touched: [Touched], today: String = utcToday()) throws {
+        guard !touched.isEmpty else { return }
+        for b in try Row.fetchAll(db, sql: """
+            SELECT id, frequency, start_date, end_date, is_recurring, last_rolled_period, account_ids, category_ids
+              FROM budgets WHERE last_rolled_period IS NOT NULL
+            """) {
+            let cycle = Cycle(b)
+            guard cycle.rolls(today) else { continue }
             let lastRolled: String = b["last_rolled_period"]
             let bCats = parseIds(b["category_ids"]), bAccts = parseIds(b["account_ids"])
             // A budget on a category covers its subcategories too (as progress does).
             let covered = try withDescendants(db, bCats)
-            let catOverlap = bCats.isEmpty || categoryIds.contains(where: covered.contains)
-            let acctOverlap = bAccts.isEmpty || accountIds.contains(where: bAccts.contains)
-            guard catOverlap, acctOverlap else { continue }
-            let affectedPeriod = Selectors.cycleWindow(b["frequency"], b["start_date"], earliestDate).from   // periodOf
-            if affectedPeriod > lastRolled { continue }
-            try db.execute(sql: "UPDATE budgets SET last_rolled_period = NULL, carry_forward = 0, updated_at = datetime('now') WHERE id = ?", arguments: [b["id"] as String])
+            // One transaction has to match on all three: two that match a part each don't.
+            let affected = touched.contains { t in
+                (bCats.isEmpty || t.categoryIds.contains(where: covered.contains))
+                    && (bAccts.isEmpty || t.accountIds.contains(where: bAccts.contains))
+                    && cycle.period(of: t.date) <= lastRolled
+            }
+            if affected { try resetRollover(db, b["id"]) }
         }
+    }
+
+    private static func resetRollover(_ db: Database, _ id: String) throws {
+        try db.execute(sql: "UPDATE budgets SET last_rolled_period = NULL, carry_forward = 0, updated_at = datetime('now') WHERE id = ?", arguments: [id])
     }
 
     /// `ids` plus every category below them. Mirrors the web's `withDescendants`.
@@ -40,17 +112,25 @@ public enum Budgets {
             """, arguments: StatementArguments(ids)))
     }
 
-    /// Compute an entry's touches (web txTouches) → feed invalidateRollover.
+    /// Nil for a transaction no rollover counts: anything but an expense or a refund.
+    /// Every account that paid is in it: a budget may cover only the second one.
+    private static func touches(_ db: Database, _ entryId: String) throws -> Touched? {
+        guard let date = try String.fetchOne(db, sql: "SELECT date FROM entries WHERE id = ? AND kind IN ('expense','refund')",
+                                             arguments: [entryId]) else { return nil }
+        let legs = try Row.fetchAll(db, sql: "SELECT account_id, category_id FROM postings WHERE entry_id = ?", arguments: [entryId])
+        let accounts = legs.compactMap { $0["account_id"] as String? }
+        if accounts.isEmpty { return nil }
+        return Touched(date: date, categoryIds: legs.compactMap { $0["category_id"] as String? }, accountIds: accounts)
+    }
+
+    /// Feed what these entries touch (web `txTouches`) to `invalidateRollover`.
     /// Call BEFORE deleting an entry (it reads the entry's postings).
+    static func invalidateForEntries(_ db: Database, _ entryIds: [String]) throws {
+        try invalidateRollover(db, try entryIds.compactMap { try touches(db, $0) })
+    }
+
     static func invalidateForEntry(_ db: Database, _ entryId: String) throws {
-        guard let date = try String.fetchOne(db, sql: "SELECT date FROM entries WHERE id = ?", arguments: [entryId]) else { return }
-        var accountId: String?; var cats: [String] = []
-        for p in try Row.fetchAll(db, sql: "SELECT account_id, category_id FROM postings WHERE entry_id = ?", arguments: [entryId]) {
-            if let a = p["account_id"] as String?, accountId == nil { accountId = a }
-            if let c = p["category_id"] as String? { cats.append(c) }
-        }
-        guard let acct = accountId else { return }
-        try invalidateRollover(db, categoryIds: cats, accountIds: [acct], earliestDate: date)
+        try invalidateForEntries(db, [entryId])
     }
 
     private static func parseIds(_ raw: String?) -> [String] {
@@ -140,10 +220,40 @@ public enum Budgets {
         if sets.isEmpty { return }
         sets.append("updated_at = datetime('now')")
         bind.append(id)
+        let before = try rolloverState(db, id)
         try db.execute(sql: "UPDATE budgets SET \(sets.joined(separator: ", ")) WHERE id = ?", arguments: StatementArguments(bind))
+        try resetIfCoverageChanged(db, id, before: before)
     }
 
-    static func updateCycle(_ db: Database, _ args: Args) throws {
+    private static func rolloverState(_ db: Database, _ id: String) throws -> Row? {
+        try Row.fetchOne(db, sql: """
+            SELECT frequency, start_date, end_date, is_recurring, last_rolled_period, account_ids, category_ids
+              FROM budgets WHERE id = ?
+            """, arguments: [id])
+    }
+
+    /// After an edit, reset the carry-over of a running budget that now covers other
+    /// accounts or categories, or that runs again after a time when `invalidateRollover`
+    /// passed it over. The web's `editBudgetWithRollover` works the amount out on the
+    /// spot; without a rollover engine, iOS leaves that to the web's next catch-up.
+    private static func resetIfCoverageChanged(_ db: Database, _ id: String, before: Row?) throws {
+        let today = utcToday()
+        guard let before, before["last_rolled_period"] as String? != nil,
+              let after = try rolloverState(db, id), Cycle(after).rolls(today) else { return }
+        let sameFilters = ["account_ids", "category_ids"].allSatisfy {
+            Set(parseIds(before[$0])) == Set(parseIds(after[$0]))
+        }
+        if sameFilters && Cycle(before).rolls(today) { return }
+        try resetRollover(db, id)
+    }
+
+    static func updateCycle(_ db: Database, _ args: Args) throws { try updateCycle(db, args, today: utcToday()) }
+
+    /// Apply a cycle change at once: a staged amount is dropped, and the budget starts
+    /// over with nothing carried over, as that amount belonged to the old cycle
+    /// (finch#1053). A running budget starts at the new cycle's current period
+    /// (`Cycle.restartDate`), so its closed periods can't be carried over later either.
+    static func updateCycle(_ db: Database, _ args: Args, today: String) throws {
         guard let id = args.idString else { throw I18nError("error.invalidArgs", [:], "updateBudgetCycle requires an id") }
         let patch = args.patchObject
         let validFreqs: Set<String> = ["daily", "weekly", "biweekly", "monthly", "quarterly", "yearly"]
@@ -160,7 +270,7 @@ public enum Budgets {
         if let t = patch["startTime"]?.asString, !isHM(t) {
             throw I18nError("error.budget.timeFormat", [:], "startTime must be HH:mm")
         }
-        guard let existing = try Row.fetchOne(db, sql: "SELECT amount, end_date, end_time FROM budgets WHERE id = ?", arguments: [id]) else {
+        guard let existing = try Row.fetchOne(db, sql: "SELECT amount, end_date, end_time, is_recurring FROM budgets WHERE id = ?", arguments: [id]) else {
             throw I18nError("error.notFound.budget", [:], "Budget not found")
         }
         let amount = patch["amount"]?.asDouble ?? (existing["amount"] as Double)
@@ -168,11 +278,19 @@ public enum Budgets {
         let startTime: String? = patch["startTime"]?.asString
         let endDate: String? = patch.keys.contains("endDate") ? patch["endDate"]?.asString : (existing["end_date"] as String?)
         let endTime: String? = patch.keys.contains("endTime") ? patch["endTime"]?.asString : (existing["end_time"] as String?)
-        try db.execute(sql: """
-            UPDATE budgets SET amount = ?, frequency = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?,
-                pending_amount = NULL, last_rolled_period = NULL, updated_at = datetime('now')
-             WHERE id = ?
-            """, arguments: [amount, frequency, startDate, startTime, endDate, endTime, id])
+        var cycle = Cycle(frequency: frequency, startDate: startDate, endDate: endDate,
+                          isRecurring: (existing["is_recurring"] as Int?) ?? 1)
+        cycle.startDate = cycle.restartDate(today)
+        // The start date can move onto that of another budget with this name.
+        try Dedup.wrap {
+            try db.execute(sql: """
+                UPDATE budgets SET amount = ?, frequency = ?, start_date = ?, start_time = ?, end_date = ?, end_time = ?,
+                    pending_amount = NULL, carry_forward = 0, last_rolled_period = ?, updated_at = datetime('now')
+                 WHERE id = ?
+                """, arguments: [amount, frequency, cycle.startDate, startTime, endDate, endTime,
+                                 // Nil, unless the start date is a period or more back.
+                                 cycle.lastClosedPeriod(today), id])
+        }
     }
 
     static func clearPending(_ db: Database, _ args: Args) throws {

@@ -272,10 +272,182 @@ final class ConfirmInterledgerTests: XCTestCase {
                 XCTAssertEqual(($0 as? I18nError)?.code, "error.invalidArgs", day)
             }
         }
-        XCTAssertThrowsError(try apply(q, "confirmAllPending", ["ledgerId": .string("personal"), "dueAsOf": .int(20260525)]))
+        for day in [JSONValue.int(20260525), .bool(true), .array([.string("2026-05-25")])] {
+            XCTAssertThrowsError(try apply(q, "confirmAllPending", ["ledgerId": .string("personal"), "dueAsOf": day]), "\(day)") {
+                XCTAssertEqual(($0 as? I18nError)?.code, "error.invalidArgs", "\(day)")
+            }
+        }
         XCTAssertEqual(try statusOf(q, "Due"), "pending")
         try apply(q, "confirmAllPending", ["ledgerId": .string("personal"), "dueAsOf": .string("2028-02-29")])
         XCTAssertEqual(try statusOf(q, "Due"), "confirmed", "a leap day is a real day")
+    }
+
+    // MARK: Set pending (updateTransaction with a status)
+
+    private func setStatus(_ q: DatabaseQueue, _ half: Half, _ status: String, _ more: [String: JSONValue] = [:]) throws {
+        try apply(q, "updateTransaction", ["id": .string(half.postingId),
+                                           "patch": .object(more.merging(["status": .string(status)]) { a, _ in a })])
+    }
+
+    /// Confirm, then "Set pending" from either side: both ledgers are back where they were.
+    func test_setPendingUndoesConfirmInBothLedgers() throws {
+        for confirmed in Side.allCases {
+            for undone in Side.allCases {
+                let name = "confirmed from \(confirmed), set pending from \(undone)"
+                let q = try twoLedgers()
+                let p = try pendingPair(q)
+                try apply(q, "confirmTransaction", ["id": .string(p[confirmed].postingId)])
+                try assertBothMoved(q, p, name)
+
+                try setStatus(q, p[undone], "pending")
+
+                XCTAssertEqual(try pair(q, p.link), p, "both halves are as they were before confirming: \(name)")
+                XCTAssertEqual(try balance(q, "checking"), 1000, accuracy: 0.001, name)
+                XCTAssertEqual(try balance(q, "card"), 500, accuracy: 0.001, name)
+                XCTAssertEqual(try Audit.run(on: q).count, 0, name)
+            }
+        }
+    }
+
+    func test_setPending_foreignCurrencyAccount() throws {
+        for side in Side.allCases {
+            let q = try twoLedgers()
+            let p = try pendingPair(q, to: "yen", received: 15000)
+            try apply(q, "confirmTransaction", ["id": .string(p.out.postingId)])
+            XCTAssertEqual(try balance(q, "yen"), 15000, accuracy: 0.001)
+            try setStatus(q, p[side], "pending")
+            XCTAssertEqual(try balance(q, "checking"), 1000, accuracy: 0.001)
+            XCTAssertEqual(try balance(q, "yen"), 0, accuracy: 0.001)
+            XCTAssertEqual(try Audit.run(on: q).count, 0)
+        }
+    }
+
+    func test_setPending_withTheOtherHalfMissing() throws {
+        for side in Side.allCases {
+            let q = try twoLedgers()
+            let p = try pendingPair(q)
+            try q.write { db in try db.execute(sql: "DELETE FROM entries WHERE id = ?", arguments: [p[side.other].entryId]) }
+            try apply(q, "confirmTransaction", ["id": .string(p[side].postingId)])
+            try setStatus(q, p[side], "pending")
+            XCTAssertEqual(try status(q, p[side].entryId), "pending")
+            XCTAssertEqual(try balance(q, "checking"), 1000, accuracy: 0.001)
+            XCTAssertEqual(try balance(q, "card"), 500, accuracy: 0.001)
+            XCTAssertEqual(try Audit.run(on: q).count, 0)
+        }
+    }
+
+    /// The other direction of the same edit, and a pair whose halves differ.
+    func test_statusEditConfirmsBothHalvesToo() throws {
+        for side in Side.allCases {
+            let q = try twoLedgers()
+            let p = try pendingPair(q)
+            try setStatus(q, p[side], "confirmed")
+            try assertBothMoved(q, p, "\(side)")
+
+            try q.write { db in
+                try db.execute(sql: "UPDATE entries SET status = 'pending', confirmed_at = NULL WHERE id = ?", arguments: [p[side].entryId])
+                try Entries.recomputeAccountFromPostings(db, side.account)
+            }
+            try setStatus(q, p[side], "pending")
+            XCTAssertEqual(try pair(q, p.link).statuses, ["pending", "pending"], "already pending here, still confirmed there")
+            XCTAssertEqual(try balance(q, side.other.account), side == .out ? 500 : 1000, accuracy: 0.001)
+        }
+    }
+
+    /// Only the status crosses over: every other field still changes the named half alone.
+    func test_otherFieldsChangeOnlyTheNamedHalf() throws {
+        func header(_ q: DatabaseQueue, _ id: String) throws -> Row {
+            try q.read { db in try XCTUnwrap(Row.fetchOne(db, sql: "SELECT date, time, description, notes, counterparty_id, status, confirmed_at FROM entries WHERE id = ?", arguments: [id])) }
+        }
+        let fields: [String: JSONValue] = ["note": .string("hello"), "merchant": .string("Wise"), "time": .string("08:00"), "date": .string("2026-05-22")]
+        let q = try twoLedgers()
+        let p = try pendingPair(q)
+        try apply(q, "confirmTransaction", ["id": .string(p.out.postingId)])
+        let other = try header(q, p.in.entryId)
+
+        try apply(q, "updateTransaction", ["id": .string(p.out.postingId), "patch": .object(fields)])
+        XCTAssertEqual(try header(q, p.in.entryId), other, "no status in the patch: the other half is untouched")
+        XCTAssertEqual(try pair(q, p.link).statuses, ["confirmed", "confirmed"])
+
+        try setStatus(q, p.out, "pending", ["note": .string("again")])
+        let mine = try header(q, p.out.entryId), theirs = try header(q, p.in.entryId)
+        XCTAssertEqual(mine["notes"], "again")
+        XCTAssertEqual(mine["description"], "Wise")
+        XCTAssertEqual(theirs["status"], "pending")
+        for column in ["date", "time", "description", "notes", "counterparty_id"] {
+            XCTAssertEqual(theirs[column] as String?, other[column] as String?, column)
+        }
+    }
+
+    /// An ordinary transfer, and an ordinary row, still change only themselves.
+    func test_setPending_onOrdinaryRows() throws {
+        let q = try twoLedgers()
+        let p = try pendingPair(q)
+        try apply(q, "confirmTransaction", ["id": .string(p.out.postingId)])
+        try addPending(q, "personal", "savings", "Lunch", "2026-05-20")
+        let lunch = try q.read { db in try String.fetchOne(db, sql: "SELECT id FROM entries WHERE description = 'Lunch'")! }
+        for status in ["confirmed", "pending"] {
+            try apply(q, "updateTransaction", ["id": .string(lunch), "patch": .object(["status": .string(status)])])
+            XCTAssertEqual(try statusOf(q, "Lunch"), status)
+            XCTAssertEqual(try balance(q, "savings"), status == "confirmed" ? -10 : 0, accuracy: 0.001)
+        }
+        try assertBothMoved(q, p, "the pair is untouched")
+    }
+
+    // MARK: links no app writes, pinned as they behave today
+
+    /// Everything that carries the link is confirmed, and set pending, together.
+    func test_aLinkSharedByMoreThanTwoEntries() throws {
+        for side in Side.allCases {
+            let q = try twoLedgers()
+            let p = try pendingPair(q)
+            try addPending(q, "travel", "yen", "Third", "2026-05-20")
+            try addPending(q, "travel", "yen", "Unlinked", "2026-05-20")
+            try q.write { db in try db.execute(sql: "UPDATE entries SET interledger_link_id = ? WHERE description = 'Third'", arguments: [p.link]) }
+            let third = { try self.statusOf(q, "Third") }
+
+            try apply(q, "confirmTransaction", ["id": .string(p[side].postingId)])
+            XCTAssertEqual([try status(q, p.out.entryId), try status(q, p.in.entryId), try third()], ["confirmed", "confirmed", "confirmed"])
+            XCTAssertEqual(try balance(q, "checking"), 900, accuracy: 0.001)
+            XCTAssertEqual(try balance(q, "card"), 592.5, accuracy: 0.001)
+            XCTAssertEqual(try balance(q, "yen"), -10, accuracy: 0.001)
+
+            try setStatus(q, p[side], "pending")
+            XCTAssertEqual([try status(q, p.out.entryId), try status(q, p.in.entryId), try third()], ["pending", "pending", "pending"])
+            XCTAssertEqual(try balance(q, "yen"), 0, accuracy: 0.001)
+
+            try apply(q, "confirmAllPending", ["ledgerId": .string("personal")])
+            XCTAssertEqual([try status(q, p.out.entryId), try status(q, p.in.entryId), try third()], ["confirmed", "confirmed", "confirmed"])
+            XCTAssertEqual(try statusOf(q, "Unlinked"), "pending")
+            XCTAssertEqual(try Audit.run(on: q).count, 0)
+        }
+    }
+
+    func test_aLinkInsideASingleLedger() throws {
+        let actions: [(String, [String: JSONValue])] = [
+            ("confirmTransaction", [:]), ("confirmPendingWithMerchant", [:]),
+            ("confirmAllPending", ["ledgerId": .string("personal"), "dueAsOf": .string("2026-05-20")]),
+        ]
+        for (action, args) in actions {
+            let q = try twoLedgers()
+            try addPending(q, "personal", "checking", "One", "2026-05-20")
+            try addPending(q, "personal", "savings", "Two", "2026-06-20")
+            try addPending(q, "personal", "savings", "Unlinked", "2026-06-20")
+            try q.write { db in try db.execute(sql: "UPDATE entries SET interledger_link_id = 'same' WHERE description IN ('One', 'Two')") }
+            let one = try q.read { db in try String.fetchOne(db, sql: "SELECT id FROM entries WHERE description = 'One'")! }
+
+            try apply(q, action, args.isEmpty ? ["id": .string(one)] : args)
+
+            XCTAssertEqual([try statusOf(q, "One"), try statusOf(q, "Two"), try statusOf(q, "Unlinked")],
+                           ["confirmed", "confirmed", "pending"], action)
+            XCTAssertEqual(try balance(q, "checking"), 990, accuracy: 0.001, action)
+            XCTAssertEqual(try balance(q, "savings"), -10, accuracy: 0.001, action)
+            XCTAssertEqual(try Audit.run(on: q).count, 0, action)
+
+            // These are ordinary rows, not halves (`kind`), so a status edit stays with one.
+            try apply(q, "updateTransaction", ["id": .string(one), "patch": .object(["status": .string("pending")])])
+            XCTAssertEqual([try statusOf(q, "One"), try statusOf(q, "Two")], ["pending", "confirmed"], action)
+        }
     }
 
     // MARK: everything else as before

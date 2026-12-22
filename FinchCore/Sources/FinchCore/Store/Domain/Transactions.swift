@@ -514,7 +514,34 @@ public enum Transactions {
     /// (amount/currency/account/category) reconstruct the legs with re-locked
     /// conversion (incl. the §5.2 foreign-currency two-step), preserving orig_*,
     /// cleared_at and memo — a verbatim port of the web's qUpdateTransaction.
+    ///
+    /// A `status` on half of a transfer between ledgers goes to the other half too
+    /// (finch#1044), so "Set pending" undoes "Confirm" in both ledgers. Every other
+    /// field changes only the entry named. Native-only: the web refuses this edit of a
+    /// half (`error.interledger.editAsPair`).
     static func updateTransaction(_ db: Database, _ args: Args) throws {
+        // Resolved before the edit, which may rebuild the posting the id names.
+        var half: String?
+        if case .string(let id)? = args.values["id"], let ref = try Entries.resolveEntryRef(db, id),
+           try String.fetchOne(db, sql: "SELECT kind FROM entries WHERE id = ?", arguments: [ref.entryId]) == "interledger" {
+            half = ref.entryId
+        }
+        try updateEntry(db, args)
+        guard let half, case .object(let patch)? = args.values["patch"], case .string(let status)? = patch["status"] else { return }
+        switch Entries.Status(rawValue: status) {
+        case .confirmed?:
+            try confirmWithLinkedHalf(db, half, at: ISO8601DateFormatter().string(from: Date()))
+        case .pending?:
+            for id in try Interledger.pair(db, half) {
+                try db.execute(sql: "UPDATE entries SET status = 'pending', confirmed_at = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'confirmed'",
+                               arguments: [id])
+                try recomputeEntryAccounts(db, id)
+            }
+        case nil: break
+        }
+    }
+
+    private static func updateEntry(_ db: Database, _ args: Args) throws {
         guard case .string(let id)? = args.values["id"] else {
             throw I18nError("error.invalidArgs", [:], "updateTransaction requires an id")
         }
@@ -813,7 +840,10 @@ public enum Transactions {
     /// would confirm every row.
     static func confirmAllPending(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let ledgerId: String?; let dueAsOf: String? }
-        let a = try args.to(A.self)
+        // A `dueAsOf` of the wrong type is refused like one that is not a real day.
+        guard let a = try? args.to(A.self) else {
+            throw I18nError("error.invalidArgs", [:], "confirmAllPending requires ledgerId as text and dueAsOf as a real YYYY-MM-DD date")
+        }
         let ledgerId = a.ledgerId ?? "personal"
         if let day = a.dueAsOf, !isCalendarDate(day) {
             throw I18nError("error.invalidArgs", [:], "confirmAllPending requires dueAsOf as a real YYYY-MM-DD date")

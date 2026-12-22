@@ -30,13 +30,18 @@ final class ConfirmInterledgerPathsTests: XCTestCase {
         return (store, half)
     }
 
-    private func assertBothConfirmed(_ store: FinchStore, _ half: Tx,
-                                     file: StaticString = #filePath, line: UInt = #line) throws {
-        XCTAssertEqual(store.txns.first { $0.id == half.id }?.pending ?? false, false, file: file, line: line)
-        let (statuses, arrived) = try XCTUnwrap(store.dbQueue).read { db in
+    /// Both halves' statuses, and the balance of the account in the ledger not on screen.
+    private func otherLedger(_ store: FinchStore) throws -> (statuses: [String], arrived: Double?) {
+        try XCTUnwrap(store.dbQueue).read { db in
             (try String.fetchAll(db, sql: "SELECT status FROM entries WHERE kind = 'interledger'"),
              try Double.fetchOne(db, sql: "SELECT current_balance FROM accounts WHERE id = 'tokyo-cash'"))
         }
+    }
+
+    private func assertBothConfirmed(_ store: FinchStore, _ half: Tx,
+                                     file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertEqual(store.txns.first { $0.id == half.id }?.pending ?? false, false, file: file, line: line)
+        let (statuses, arrived) = try otherLedger(store)
         XCTAssertEqual(statuses, ["confirmed", "confirmed"], file: file, line: line)
         XCTAssertEqual(arrived, 15000, "the money arrives in the other ledger", file: file, line: line)
     }
@@ -55,6 +60,21 @@ final class ConfirmInterledgerPathsTests: XCTestCase {
         let (store, half) = try await pendingHalf()
         try txnToggleStatus(half, store: store)
         try assertBothConfirmed(store, half)
+    }
+
+    /// The same control the other way: "Set pending" takes the money back out of both.
+    func test_setPendingUndoesIt() async throws {
+        let (store, half) = try await pendingHalf()
+        let before = store.accounts.first { $0.id == half.account }?.balance
+        try txnToggleStatus(half, store: store)
+        try assertBothConfirmed(store, half)
+        let confirmed = try XCTUnwrap(store.txns.first { $0.id == half.id })
+        try txnToggleStatus(confirmed, store: store)
+        XCTAssertEqual(store.txns.first { $0.id == half.id }?.pending, true)
+        XCTAssertEqual(store.accounts.first { $0.id == half.account }?.balance, before)
+        let (statuses, arrived) = try otherLedger(store)
+        XCTAssertEqual(statuses, ["pending", "pending"])
+        XCTAssertEqual(arrived, 0)
     }
 
     func test_bulkConfirm() async throws {

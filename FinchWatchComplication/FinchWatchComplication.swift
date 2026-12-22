@@ -60,7 +60,7 @@ struct ComplicationView: View {
     }
 
     private var gauge: some View {
-        Gauge(value: Double(pct), in: 0...100) {
+        Gauge(value: Double(max(0, pct)), in: 0...100) {
             Text("Budget")
         } currentValueLabel: {
             Text(snap == nil ? "—" : "\(pct)")

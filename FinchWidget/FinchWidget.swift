@@ -78,7 +78,7 @@ struct FinchWidgetView: View {
     var body: some View {
         switch family {
         case .accessoryCircular:
-            Gauge(value: Double(pct), in: 0...100) {
+            Gauge(value: Double(max(0, pct)), in: 0...100) {
                 Text("Budget")
             } currentValueLabel: {
                 Text("\(pct)")
@@ -124,7 +124,7 @@ struct FinchWidgetView: View {
             Text(nw).font(.title3).fontWeight(.semibold).minimumScaleFactor(0.6).privacySensitive()
             Spacer(minLength: 2)
             HStack {
-                Gauge(value: Double(pct), in: 0...100) {
+                Gauge(value: Double(max(0, pct)), in: 0...100) {
                     Text("Budget")
                 } currentValueLabel: {
                     Text("\(pct)%").font(.caption2)
@@ -271,7 +271,7 @@ struct BudgetWidgetView: View {
         if let item = entry.item {
             switch family {
             case .accessoryCircular:
-                Gauge(value: Double(item.usedPct), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)") }
+                Gauge(value: Double(max(0, item.usedPct)), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)") }
                     .gaugeStyle(.accessoryCircular)
                     .dimmed(entry.stale)
                     .containerBackground(.clear, for: .widget)
@@ -279,7 +279,7 @@ struct BudgetWidgetView: View {
                 VStack(spacing: 6) {
                     Group {
                         Text(item.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Gauge(value: Double(item.usedPct), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)%") }
+                        Gauge(value: Double(max(0, item.usedPct)), in: 0...100) { Text("Budget") } currentValueLabel: { Text("\(item.usedPct)%") }
                             .gaugeStyle(.accessoryCircularCapacity)
                     }
                     .dimmed(entry.stale)

@@ -101,7 +101,7 @@ struct BudgetDetailView: View {
                 Text("+\(store.displayMoneyBase(b.carryForward)) carried over")
                     .font(.caption).foregroundStyle(.green)
             }
-            ProgressView(value: min(Double(p.pct) / 100, 1.0))
+            ProgressView(value: BudgetThreshold.fill(Double(p.pct) / 100))
                 .tint(p.over ? .red : (p.pct >= 70 ? .yellow : .green))
             HStack {
                 Text("\(store.displayMoneyBase(p.remaining)) left").font(.caption).foregroundStyle(.secondary)
@@ -180,7 +180,7 @@ struct BudgetDetailView: View {
             Section("History") {
                 BarChart(data: pts.map { p in
                     BarChart.DataPoint(label: AppDate.budgetCycleLabel(p.from, frequency: b.frequency),
-                                       value: p.used,
+                                       value: max(0, p.used), spoken: p.used,
                                        color: (p.over ? Color.red : Color.green)
                                            .opacity(barOpacity(p, selected: selected)))
                 }, xLabel: "Cycle", yLabel: "Spent", format: store.displayMoneyBase, masked: store.privacyMode,
@@ -224,7 +224,7 @@ struct BudgetDetailView: View {
                     Spacer()
                     if c.over { Text("Over").font(.caption).foregroundStyle(.red) }
                 }
-                ProgressView(value: min(Double(pct) / 100, 1.0))
+                ProgressView(value: BudgetThreshold.fill(Double(pct) / 100))
                     .tint(c.over ? .red : (pct >= 70 ? .yellow : .green))
                 HStack {
                     Text("\(store.displayMoneyBase(c.base - c.used)) left").font(.caption).foregroundStyle(.secondary)

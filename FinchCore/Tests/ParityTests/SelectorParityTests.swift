@@ -59,6 +59,23 @@ final class SelectorParityTests: XCTestCase {
         }
     }
 
+    /// The history chart's cycles. The web's points carry `fromTime`/`toTime` only for a
+    /// budget with a turnover time, so an absent one decodes as nil.
+    func test_budgetCycleHistory() throws {
+        struct P: Decodable { let from, to: String; let fromTime, toTime: String?; let used, base: Double; let over, isCurrent: Bool }
+        struct F: Decodable { let expected: [P]; let input: I; struct I: Decodable { let budget: BudgetRow; let txns: [Tx]; let today: String; let categories: [CategoryNode]?; let cycles: Int?; let currency: String? } }
+        let cases = try load("budgetCycleHistory", F.self)
+        XCTAssertFalse(cases.isEmpty)
+        for (name, f) in cases {
+            let got = Selectors.budgetCycleHistory(f.input.budget, f.input.txns, f.input.today, f.input.categories ?? [],
+                                                   cycles: f.input.cycles ?? 6, currency: f.input.currency ?? "USD")
+            XCTAssertEqual(got, f.expected.map {
+                Selectors.BudgetCyclePoint(from: $0.from, to: $0.to, fromTime: $0.fromTime, toTime: $0.toTime,
+                                           used: $0.used, base: $0.base, over: $0.over, isCurrent: $0.isCurrent)
+            }, name)
+        }
+    }
+
     func test_merchantStats() throws {
         struct F: Decodable { let expected: [String: MerchantStats]; let input: I; struct I: Decodable { let txns: [Tx]; let ledgerId: String } }
         for (name, f) in try load("merchantStats", F.self) {

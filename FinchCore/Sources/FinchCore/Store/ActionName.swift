@@ -109,8 +109,7 @@ public enum ActionName: String, Codable, Sendable, CaseIterable {
     case createTransfer
     case updateTransfer
     case deleteTransfer
-    // Cross-ledger transfers (2026-08-12 design). NATIVE-ONLY: the web has no
-    // equivalent, like setEntryAttachment / setBudgetOrder / setTrackedCurrencies.
+    // Cross-ledger transfers (2026-08-12 design). The web writes them too.
     case createInterledgerTransfer
     case updateInterledgerTransfer
     case deleteInterledgerTransfer

@@ -16,21 +16,29 @@
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-sys-open','yen',NULL,'Opening balance','equity',9000,'opening',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-sys-adj','yen',NULL,'Balance adjustment','equity',9001,'adjustment',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-sys-fx','yen',NULL,'FX gain/loss','equity',9002,'fx',datetime('now'),datetime('now'))",
+    "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-sys-inter','yen',NULL,'Between ledgers','equity',9003,'interledger',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-food','yen',NULL,'Food','expense',0,NULL,datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('y-fun','yen',NULL,'Fun','expense',1,NULL,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('y1','yen','y1','cash','JPY',0,0,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('y2','yen','y2','cash','JPY',0,1,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('yu1','yen','yu1','cash','USD',0,2,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('yx1','yen','yx1','cash','JPY',0,3,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('yx2','yen','yx2','cash','JPY',0,4,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('yxu','yen','yxu','cash','USD',0,5,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO ledgers (id,name,base_currency,is_default,created_at,updated_at) VALUES ('dinar','dinar','BHD',0,datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-open','dinar',NULL,'Opening balance','equity',9000,'opening',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-adj','dinar',NULL,'Balance adjustment','equity',9001,'adjustment',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-fx','dinar',NULL,'FX gain/loss','equity',9002,'fx',datetime('now'),datetime('now'))",
+    "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-sys-inter','dinar',NULL,'Between ledgers','equity',9003,'interledger',datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-food','dinar',NULL,'Food','expense',0,NULL,datetime('now'),datetime('now'))",
     "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,system,created_at,updated_at) VALUES ('d-fun','dinar',NULL,'Fun','expense',1,NULL,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('d1','dinar','d1','cash','BHD',0,0,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('d2','dinar','d2','cash','BHD',0,1,1,1,datetime('now'),datetime('now'))",
     "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('du1','dinar','du1','cash','USD',0,2,1,1,datetime('now'),datetime('now'))",
-    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('du2','dinar','du2','cash','USD',0,3,1,1,datetime('now'),datetime('now'))"
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('du2','dinar','du2','cash','USD',0,3,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('dx1','dinar','dx1','cash','BHD',0,4,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('dx2','dinar','dx2','cash','BHD',0,5,1,1,datetime('now'),datetime('now'))",
+    "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('dxu','dinar','dxu','cash','USD',0,6,1,1,datetime('now'),datetime('now'))"
   ],
   "sequence": [
     {
@@ -1335,6 +1343,121 @@
       "args": {
         "today": "2026-01-05",
         "time": "09:00"
+      }
+    },
+    {
+      "action": "createInterledgerTransfer",
+      "args": {
+        "fromAccountId": "yx1",
+        "toAccountId": "dx1",
+        "fromAmount": 1500,
+        "toAmount": 3.805,
+        "date": "2026-06-21",
+        "status": "pending"
+      }
+    },
+    {
+      "action": "confirmTransaction",
+      "args": {
+        "id": "$lastAccountPosting"
+      }
+    },
+    {
+      "action": "createInterledgerTransfer",
+      "args": {
+        "fromAccountId": "dx2",
+        "toAccountId": "yx2",
+        "fromAmount": 5.25,
+        "toAmount": 2070,
+        "date": "2026-06-22",
+        "status": "pending"
+      }
+    },
+    {
+      "action": "confirmPendingWithMerchant",
+      "args": {
+        "id": "$postingOf:yen · yx2",
+        "counterpartyId": "cp1"
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "yen",
+        "accountId": "yx1",
+        "amount": -800,
+        "merchant": "Bento",
+        "categoryId": "y-food",
+        "date": "2026-06-20",
+        "status": "pending",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "createInterledgerTransfer",
+      "args": {
+        "fromAccountId": "yxu",
+        "toAccountId": "dxu",
+        "fromAmount": 20,
+        "toAmount": 20,
+        "date": "2026-06-12",
+        "status": "pending"
+      }
+    },
+    {
+      "action": "confirmAllPending",
+      "args": {
+        "ledgerId": "dinar"
+      }
+    },
+    {
+      "action": "addTransaction",
+      "args": {
+        "ledgerId": "dinar",
+        "accountId": "dx1",
+        "amount": -1.5,
+        "merchant": "Kiosk",
+        "categoryId": "d-food",
+        "date": "2026-06-13",
+        "status": "pending",
+        "skipRules": true
+      }
+    },
+    {
+      "action": "createInterledgerTransfer",
+      "args": {
+        "fromAccountId": "yx1",
+        "toAccountId": "dxu",
+        "fromAmount": 3000,
+        "toAmount": 19.5,
+        "date": "2026-06-13",
+        "status": "pending"
+      }
+    },
+    {
+      "action": "createInterledgerTransfer",
+      "args": {
+        "fromAccountId": "dx1",
+        "toAccountId": "yxu",
+        "fromAmount": 2.5,
+        "toAmount": 6.63,
+        "date": "2026-06-20",
+        "status": "pending"
+      }
+    },
+    {
+      "action": "confirmAllPending",
+      "args": {
+        "ledgerId": "yen",
+        "dueAsOf": "2026-02-30"
+      },
+      "expectError": "error.invalidArgs"
+    },
+    {
+      "action": "confirmAllPending",
+      "args": {
+        "ledgerId": "yen",
+        "dueAsOf": "2026-06-15"
       }
     }
   ],
@@ -3508,6 +3631,534 @@
         ]
       },
       {
+        "ledger_id": "yen",
+        "date": "2026-06-12",
+        "time": null,
+        "description": "dinar · dxu",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yxu",
+            "category_id": null,
+            "amount": "-20.000000",
+            "currency": "USD",
+            "amount_base": "-2985.000000",
+            "exchange_rate": "149.253731",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-sys-inter",
+            "amount": "2985.000000",
+            "currency": "JPY",
+            "amount_base": "2985.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-12",
+        "time": null,
+        "description": "yen · yxu",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dxu",
+            "category_id": null,
+            "amount": "20.000000",
+            "currency": "USD",
+            "amount_base": "7.547000",
+            "exchange_rate": "0.377358",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-inter",
+            "amount": "-7.547000",
+            "currency": "BHD",
+            "amount_base": "-7.547000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-13",
+        "time": null,
+        "description": "Kiosk",
+        "kind": "expense",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dx1",
+            "category_id": null,
+            "amount": "-1.500000",
+            "currency": "BHD",
+            "amount_base": "-1.500000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-food",
+            "amount": "1.500000",
+            "currency": "BHD",
+            "amount_base": "1.500000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-13",
+        "time": null,
+        "description": "dinar · dxu",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yx1",
+            "category_id": null,
+            "amount": "-3000.000000",
+            "currency": "JPY",
+            "amount_base": "-3000.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-sys-inter",
+            "amount": "3000.000000",
+            "currency": "JPY",
+            "amount_base": "3000.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-13",
+        "time": null,
+        "description": "yen · yx1",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dxu",
+            "category_id": null,
+            "amount": "19.500000",
+            "currency": "USD",
+            "amount_base": "7.358000",
+            "exchange_rate": "0.377358",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-inter",
+            "amount": "-7.358000",
+            "currency": "BHD",
+            "amount_base": "-7.358000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-20",
+        "time": null,
+        "description": "Bento",
+        "kind": "expense",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yx1",
+            "category_id": null,
+            "amount": "-800.000000",
+            "currency": "JPY",
+            "amount_base": "-800.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-food",
+            "amount": "800.000000",
+            "currency": "JPY",
+            "amount_base": "800.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-20",
+        "time": null,
+        "description": "dinar · dx1",
+        "kind": "interledger",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yxu",
+            "category_id": null,
+            "amount": "6.630000",
+            "currency": "USD",
+            "amount_base": "990.000000",
+            "exchange_rate": "149.253731",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-sys-inter",
+            "amount": "-990.000000",
+            "currency": "JPY",
+            "amount_base": "-990.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-20",
+        "time": null,
+        "description": "yen · yxu",
+        "kind": "interledger",
+        "status": "pending",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dx1",
+            "category_id": null,
+            "amount": "-2.500000",
+            "currency": "BHD",
+            "amount_base": "-2.500000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-inter",
+            "amount": "2.500000",
+            "currency": "BHD",
+            "amount_base": "2.500000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-21",
+        "time": null,
+        "description": "dinar · dx1",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yx1",
+            "category_id": null,
+            "amount": "-1500.000000",
+            "currency": "JPY",
+            "amount_base": "-1500.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-sys-inter",
+            "amount": "1500.000000",
+            "currency": "JPY",
+            "amount_base": "1500.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-21",
+        "time": null,
+        "description": "yen · yx1",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dx1",
+            "category_id": null,
+            "amount": "3.805000",
+            "currency": "BHD",
+            "amount_base": "3.805000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-inter",
+            "amount": "-3.805000",
+            "currency": "BHD",
+            "amount_base": "-3.805000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "dinar",
+        "date": "2026-06-22",
+        "time": null,
+        "description": "Starbucks",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": "cp1",
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "dx2",
+            "category_id": null,
+            "amount": "-5.250000",
+            "currency": "BHD",
+            "amount_base": "-5.250000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "d-sys-inter",
+            "amount": "5.250000",
+            "currency": "BHD",
+            "amount_base": "5.250000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
+        "ledger_id": "yen",
+        "date": "2026-06-22",
+        "time": null,
+        "description": "dinar · dx2",
+        "kind": "interledger",
+        "status": "confirmed",
+        "counterparty_id": null,
+        "refunded_entry_id": null,
+        "source_template_id": null,
+        "occurrence_date": null,
+        "notes": null,
+        "applied_rule_ids": null,
+        "reviewed": false,
+        "sealed": 1,
+        "postings": [
+          {
+            "account_id": "yx2",
+            "category_id": null,
+            "amount": "2070.000000",
+            "currency": "JPY",
+            "amount_base": "2070.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 0
+          },
+          {
+            "account_id": null,
+            "category_id": "y-sys-inter",
+            "amount": "-2070.000000",
+            "currency": "JPY",
+            "amount_base": "-2070.000000",
+            "exchange_rate": "1.000000",
+            "orig_amount": null,
+            "orig_currency": null,
+            "memo": null,
+            "cleared": false,
+            "sort_order": 1
+          }
+        ]
+      },
+      {
         "ledger_id": "dinar",
         "date": "2026-06-30",
         "time": null,
@@ -3758,6 +4409,48 @@
         "last_reconciled_at": null
       },
       {
+        "id": "dx1",
+        "ledger_id": "dinar",
+        "group_id": null,
+        "name": "dx1",
+        "type": "cash",
+        "currency": "BHD",
+        "current_balance": "3.805000",
+        "sort_order": 4,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
+        "id": "dx2",
+        "ledger_id": "dinar",
+        "group_id": null,
+        "name": "dx2",
+        "type": "cash",
+        "currency": "BHD",
+        "current_balance": "-5.250000",
+        "sort_order": 5,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
+        "id": "dxu",
+        "ledger_id": "dinar",
+        "group_id": null,
+        "name": "dxu",
+        "type": "cash",
+        "currency": "USD",
+        "current_balance": "39.500000",
+        "sort_order": 6,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
         "id": "y1",
         "ledger_id": "yen",
         "group_id": null,
@@ -3794,6 +4487,48 @@
         "currency": "USD",
         "current_balance": "-10.010000",
         "sort_order": 2,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
+        "id": "yx1",
+        "ledger_id": "yen",
+        "group_id": null,
+        "name": "yx1",
+        "type": "cash",
+        "currency": "JPY",
+        "current_balance": "-4500.000000",
+        "sort_order": 3,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
+        "id": "yx2",
+        "ledger_id": "yen",
+        "group_id": null,
+        "name": "yx2",
+        "type": "cash",
+        "currency": "JPY",
+        "current_balance": "2070.000000",
+        "sort_order": 4,
+        "include_in_net_worth": 1,
+        "is_active": 1,
+        "archived": false,
+        "last_reconciled_at": null
+      },
+      {
+        "id": "yxu",
+        "ledger_id": "yen",
+        "group_id": null,
+        "name": "yxu",
+        "type": "cash",
+        "currency": "USD",
+        "current_balance": "-20.000000",
+        "sort_order": 5,
         "include_in_net_worth": 1,
         "is_active": 1,
         "archived": false,
@@ -3836,6 +4571,15 @@
         "kind": "equity",
         "system": "fx",
         "sort_order": 9002
+      },
+      {
+        "id": "d-sys-inter",
+        "ledger_id": "dinar",
+        "parent_id": null,
+        "name": "Between ledgers",
+        "kind": "equity",
+        "system": "interledger",
+        "sort_order": 9003
       },
       {
         "id": "d-sys-open",
@@ -3935,6 +4679,15 @@
         "kind": "equity",
         "system": "fx",
         "sort_order": 9002
+      },
+      {
+        "id": "y-sys-inter",
+        "ledger_id": "yen",
+        "parent_id": null,
+        "name": "Between ledgers",
+        "kind": "equity",
+        "system": "interledger",
+        "sort_order": 9003
       },
       {
         "id": "y-sys-open",

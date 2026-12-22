@@ -4,8 +4,9 @@ import GRDB
 
 /// `autoPostDueScheduled` — the app's generator. Like the parity action
 /// `generateDueScheduled` (GenerateDueTests) it books the status `auto_post` asks
-/// for (1 confirmed, 0 pending), but it never reaches below its high-water mark,
-/// which is what makes it safe to switch on for existing data.
+/// for (1 confirmed, 0 pending) and never reaches below the high-water mark; unlike
+/// it, it does not back-fill with no mark either, which is what makes it safe to
+/// switch on for existing data.
 final class AutoPostDueTests: XCTestCase {
     private func seeded() throws -> DatabaseQueue {
         let q = try DatabaseQueue()
@@ -92,8 +93,8 @@ final class AutoPostDueTests: XCTestCase {
     // MARK: - Rollout safety: the floor
 
     /// The first run generates TODAY's occurrence and nothing before it, even though
-    /// January through September are all due and unposted. The parity action would
-    /// have made nine rows here.
+    /// January through September are all due and unposted. The parity action, with no
+    /// mark yet, would have made nine rows here.
     func test_firstRun_doesNotBackfill() throws {
         let q = try seeded()
         try create(q)
@@ -355,17 +356,62 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertNil(try mark(q))
     }
 
-    // MARK: - The parity action is unchanged
+    // MARK: - The parity action keeps the same mark
 
-    /// `generateDueScheduled` keeps the web's behaviour exactly — every active
-    /// template, from its start date, no mark read or written — so the write-parity
-    /// fixture still holds.
-    func test_parityAction_stillIgnoresAutoPostAndTheMark() throws {
+    private func load(_ q: DatabaseQueue, _ today: String) throws {
+        try Apply.apply(dbQueue: q, action: "generateDueScheduled",
+                        args: Args(["today": .string(today), "time": .string("09:00")]))
+    }
+
+    /// `generateDueScheduled`, the web's page-load generator, never books what the
+    /// app has settled: it starts the day after the mark, and moves the mark on.
+    func test_parityAction_startsAfterTheMark_andMovesIt() throws {
+        let q = try seeded()
+        try create(q)
+        try run(q, "2026-10-01")
+        try load(q, "2026-10-14")
+        XCTAssertEqual(try occurrences(q), [])
+        XCTAssertEqual(try mark(q), "2026-10-14")
+        try load(q, "2026-10-20")
+        XCTAssertEqual(try occurrences(q), ["2026-10-15"])
+        XCTAssertEqual(try run(q, "2026-10-20"), 0, "and the app books nothing the web did")
+    }
+
+    /// The one difference from the app's generator: with no mark, it catches up from
+    /// each template's start. Then it leaves a mark, so it does that once.
+    func test_parityAction_withoutAMark_catchesUpFromTheStart_once() throws {
         let q = try seeded()
         try create(q, autoPost: false)
-        try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-03-20")]))
+        try load(q, "2026-03-20")
         XCTAssertEqual(try occurrences(q), ["2026-01-15", "2026-02-15", "2026-03-15"])
+        XCTAssertEqual(try mark(q), "2026-03-20")
+        try create(q, id: "later")
+        try load(q, "2026-03-21")
+        XCTAssertEqual(try occurrences(q, "later"), [])
+    }
+
+    /// A changed day books none of the months already paid again.
+    func test_parityAction_afterADayChange_booksNothingOld() throws {
+        let q = try seeded()
+        try create(q)
+        try load(q, "2026-03-20")
+        try Apply.apply(dbQueue: q, action: "updateScheduled",
+                        args: Args(["id": .string("s1"), "patch": .object(["dayOfMonth": .int(18), "amount": .double(120)])]))
+        try load(q, "2026-04-01")
+        XCTAssertEqual(try occurrences(q), ["2026-01-15", "2026-02-15", "2026-03-15"])
+        try load(q, "2026-04-20")
+        XCTAssertEqual(try occurrences(q), ["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-18"])
+    }
+
+    func test_parityAction_neverMovesTheMarkBack_norSetsItFromAnUnreadableDay() throws {
+        let q = try seeded()
+        try create(q)
+        try load(q, "garbage")
         XCTAssertNil(try mark(q))
+        try load(q, "2026-10-20")
+        try load(q, "2026-09-01")
+        try load(q, "garbage")
+        XCTAssertEqual(try mark(q), "2026-10-20")
     }
 
     // MARK: - A refused occurrence
@@ -477,7 +523,8 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertEqual(try occurrences(q, "bad"), [])
     }
 
-    /// The parity action skips the same way (and so does the web's).
+    /// The parity action skips the same way (and so does the web's), and writes the
+    /// dates down until they are posted, skipped, or their template is gone.
     func test_parityAction_skipsAnOccurrenceWithNoRate() throws {
         let q = try seeded()
         try q.write { db in
@@ -488,5 +535,33 @@ final class AutoPostDueTests: XCTestCase {
         try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-02-20")]))
         XCTAssertEqual(try occurrences(q), ["2026-01-15", "2026-02-15"])
         XCTAssertEqual(try occurrences(q, "s2"), [])
+
+        func refused() throws -> [String: [String]] { try q.read { try ScheduledRefused.load($0) } }
+        XCTAssertEqual(try refused(), ["s2": ["2026-01-15", "2026-02-15"]])
+        try load(q, "2026-04-20")
+        XCTAssertEqual(try refused(), ["s2": ["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"]])
+        try Apply.apply(dbQueue: q, action: "setExchangeRate", args: Args([
+            "date": .string("2026-04-20"), "currency": .string("KRW"), "rate": .double(0.00072)]))
+        try Apply.apply(dbQueue: q, action: "postScheduled",
+                        args: Args(["templateId": .string("s2"), "date": .string("2026-01-15")]))
+        try Apply.apply(dbQueue: q, action: "skipScheduledOccurrence",
+                        args: Args(["templateId": .string("s2"), "date": .string("2026-02-15")]))
+        try load(q, "2026-05-20")
+        XCTAssertEqual(try occurrences(q, "s2"), ["2026-01-15", "2026-05-15"])
+        XCTAssertEqual(try refused(), ["s2": ["2026-03-15", "2026-04-15"]])
+        try Apply.apply(dbQueue: q, action: "deleteScheduled", args: Args(["id": .string("s2")]))
+        try load(q, "2026-05-21")
+        XCTAssertEqual(try refused(), [:])
+    }
+
+    /// The app's own generator tells the user instead, and writes nothing down.
+    func test_theAppsGenerator_writesNoRefusedDates() throws {
+        let q = try seeded()
+        try q.write { db in
+            try db.execute(sql: "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('krw','l1','Seoul','cash','KRW',0,0,1,1,datetime('now'),datetime('now'))")
+        }
+        try create(q, extra: ["accountId": .string("krw")])
+        XCTAssertEqual(try runReporting(q, "2026-10-15").refused.count, 1)
+        XCTAssertNil(try q.read { try AppDomain.getAppState($0, ScheduledRefused.stateKey) })
     }
 }

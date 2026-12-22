@@ -193,7 +193,9 @@ final class ScheduledSkipEndTests: XCTestCase {
 
     // MARK: generateDueScheduled
 
-    func test_generateDueLeavesASkippedOccurrenceOut_untilItIsUnskipped() throws {
+    /// Un-skipped before the generator has passed its day, it is generated. After
+    /// that it is posted by hand, as with the app's own generator.
+    func test_generateDueLeavesASkippedOccurrenceOut_unlessUnskippedInTime() throws {
         let q = try seeded()
         try createGym(q)
         try skip(q, "2026-02-15")
@@ -201,8 +203,11 @@ final class ScheduledSkipEndTests: XCTestCase {
         XCTAssertEqual(try generatedDates(q), ["2026-01-15", "2026-03-15"])
         try unskip(q, "2026-02-15")
         try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-03-20")]))
-        XCTAssertEqual(try generatedDates(q), ["2026-01-15", "2026-02-15", "2026-03-15"],
-                       "un-skipped, the occurrence is due again and generated on the next run")
+        XCTAssertEqual(try generatedDates(q), ["2026-01-15", "2026-03-15"], "Feb 15 is behind the mark")
+        try skip(q, "2026-04-15")
+        try unskip(q, "2026-04-15")
+        try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-04-20")]))
+        XCTAssertEqual(try generatedDates(q), ["2026-01-15", "2026-03-15", "2026-04-15"])
     }
 
     /// The decision this feature turns on: a skip is NOT an execution. A 3-payment

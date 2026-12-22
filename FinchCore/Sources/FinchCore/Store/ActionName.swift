@@ -101,7 +101,7 @@ public enum ActionName: String, Codable, Sendable, CaseIterable {
     case updateScheduledSplit
     case postScheduled
     case generateDueScheduled
-    case autoPostDueScheduled // native-only (generateDue for auto_post templates, from a high-water mark in app_state — see Scheduled.autoPostDue)
+    case autoPostDueScheduled // native-only (generateDue that never back-fills, not even with no mark yet — see Scheduled.autoPostDue)
     case skipScheduledOccurrence   // native-first (one occurrence skipped, app_state — the web's generator honours the key)
     case unskipScheduledOccurrence // native-first (undoes it)
 

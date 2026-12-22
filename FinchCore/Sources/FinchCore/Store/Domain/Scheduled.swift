@@ -137,15 +137,49 @@ public enum Scheduled {
     /// split-enabled templates are skipped (as on the web), and the rules engine
     /// isn't applied.
     ///
-    /// The PARITY action: like the web's, it catches up from each template's start
-    /// date. The app never calls it — it calls `autoPostDueScheduled` below, which
-    /// keeps the same status rule but stops at the catch-up floor.
+    /// The PARITY action: the web's page-load generator. It keeps the same mark and
+    /// the same `AutoPostSince` as the app's own `autoPostDueScheduled` below (so
+    /// neither app books what the other settled, finch#1058), with two differences:
+    /// with no mark yet, it catches up from each template's start date; and it writes
+    /// down the dates it had no exchange rate for (`ScheduledRefused`), where the app
+    /// sends a notification. The app never calls it.
     static func generateDue(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let today: String?; let time: String? }
         let parsed = try? args.to(A.self)
         let today = (parsed?.today).flatMap { $0 } ?? String(ISO8601DateFormatter().string(from: Date()).prefix(10))
         let explicitTime = (parsed?.time).flatMap { $0 }
-        _ = try materializeDue(db, today: today, explicitTime: explicitTime, since: nil)
+        let mark = try AutoPostMark.load(db)
+        let since = mark.map { floor(after: $0, today: today) }
+        let run = try materializeDue(db, today: today, explicitTime: explicitTime, since: since)
+        guard isYMD(today) else { return }
+        if mark.map({ $0 < today }) ?? true { try AutoPostMark.save(db, today) }
+        try recordAutoPostSince(db, from: since, today: today)
+        try recordRefused(db, run.refused.filter { $0.error.code == "error.fx.noRate" })
+    }
+
+    /// Add a run's refused dates to the ones before, less those posted or skipped
+    /// since and those of a deleted template. Mirrors the web's `recordRefused`.
+    private static func recordRefused(_ db: Database, _ refused: [AutoPostRefusal]) throws {
+        let before = try ScheduledRefused.load(db)
+        let skips = try ScheduledSkips.load(db)
+        var after = before
+        for r in refused { after[r.templateId, default: []].append(r.occurrence) }
+        for (id, dates) in after {
+            guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM scheduled_templates WHERE id = ?)", arguments: [id]) == true else {
+                after[id] = nil
+                continue
+            }
+            let posted = try String.fetchAll(db, sql: "SELECT COALESCE(occurrence_date, date) FROM entries WHERE source_template_id = ?", arguments: [id])
+            let left = Set(dates).subtracting(posted).subtracting(skips[id] ?? [])
+            after[id] = left.isEmpty ? nil : left.sorted()
+        }
+        if after != before { try ScheduledRefused.save(db, after) }
+    }
+
+    /// The first day a run on `today` covers, after a last run on `mark`: the day
+    /// after it, or `today` again on the mark's own day (or with a clock set back).
+    private static func floor(after mark: String, today: String) -> String {
+        mark < today ? Selectors.horizonDay(from: mark, addingDays: 1) : today
     }
 
     /// Materialize what `occurrencesUpTo(template, today)` says is due and nothing
@@ -271,9 +305,9 @@ public enum Scheduled {
     /// simple entries and transfers alike), then advance the high-water mark.
     ///
     /// The mark (`AutoPostMark`) is what makes this safe to ship. The parity action
-    /// above catches up from each template's START DATE, so run as-is it would turn
-    /// every unposted past occurrence into a row the first time it ran: months of
-    /// pending rows from one launch. Here occurrences dated before the mark are never
+    /// above, with no mark, catches up from each template's START DATE, so run as-is it
+    /// would turn every unposted past occurrence into a row the first time it ran:
+    /// months of pending rows from one launch. Here occurrences dated before the mark are never
     /// generated, and the first run sets the mark to `today`. So auto-post covers the
     /// occurrences that fall due while it is on, and nothing earlier:
     ///   - after an update, no backlog, whatever `auto_post` holds;
@@ -313,25 +347,27 @@ public enum Scheduled {
         let a = try args.to(A.self)
         guard isYMD(a.today) else { throw I18nError("error.invalidArgs", [:], "autoPostDueScheduled requires today as YYYY-MM-DD") }
         let mark = try AutoPostMark.load(db)
-        let since: String
-        if let mark, mark < a.today { since = Selectors.horizonDay(from: mark, addingDays: 1) } else { since = a.today }
+        let since = mark.map { floor(after: $0, today: a.today) } ?? a.today
         let run = try materializeDue(db, today: a.today, explicitTime: a.time, since: since)
         if mark.map({ $0 < a.today }) ?? true { try AutoPostMark.save(db, a.today) }
-        try recordAutoPostSince(db, from: since)
+        try recordAutoPostSince(db, from: since, today: a.today)
         return run
     }
 
     /// Keep `AutoPostSince` in step with the templates this run covered: one newly
     /// covered (created or switched on since the last run, or there before this was
-    /// recorded) starts from this run's floor; one no longer covered (switched off,
-    /// paused, deleted) is dropped, so switching it on again starts afresh. Written
-    /// here, in the native-only generator, because the template actions are the
-    /// web's — and its parity snapshot includes app_state.
-    private static func recordAutoPostSince(_ db: Database, from since: String) throws {
-        let covered = Set(try String.fetchAll(db, sql: "SELECT id FROM scheduled_templates WHERE is_active = 1 AND auto_post = 1"))
+    /// recorded) starts from this run's floor — its own start date when the run had
+    /// none (the parity action's first catch-up); one no longer covered (switched off,
+    /// paused, deleted) is dropped, so switching it on again starts afresh. Written by
+    /// both generators; the web's `recordRun` does the same.
+    private static func recordAutoPostSince(_ db: Database, from since: String?, today: String) throws {
         let before = try AutoPostSince.load(db)
-        var map = before.filter { covered.contains($0.key) }
-        for id in covered where map[id] == nil { map[id] = since }
+        var map: [String: String] = [:]
+        for r in try Row.fetchAll(db, sql: "SELECT id, start_date FROM scheduled_templates WHERE is_active = 1 AND auto_post = 1") {
+            let id: String = r["id"]
+            let start = String(((r["start_date"] as String?) ?? "").prefix(10))
+            map[id] = before[id] ?? since ?? (isYMD(start) ? start : today)
+        }
         if map != before { try AutoPostSince.save(db, map) }
     }
 
@@ -571,15 +607,16 @@ public struct AutoPostRefusal: Equatable, Sendable {
     }
 }
 
-/// The last day `autoPostDueScheduled` ran (`app_state.scheduledAutoPostThrough`,
-/// `yyyy-MM-dd`) — the floor below which auto-post never generates.
+/// The last day a generator ran, this app's `autoPostDueScheduled` or the web's
+/// `generateDueScheduled` (`app_state.scheduledAutoPostThrough`, `yyyy-MM-dd`) — the
+/// floor below which neither generates.
 ///
 /// Native-first, like `LedgerOrder`: a value in app_state, so no schema change, no
-/// `SCHEMA_VERSION` bump and no fixture regeneration, and the web (its
-/// generator ignores `auto_post`) ignores the key. It travels with the database —
-/// a `.finch` export clones app_state whole — so restoring an older backup restores
-/// its mark too, and the days since are caught up. A pack without one (anything
-/// from the web, or from before this shipped) starts from the day it is first run.
+/// `SCHEMA_VERSION` bump. The web reads and moves the same key since finch#1058
+/// (`auto-post-mark.ts`). It travels with the database — a `.finch` export clones
+/// app_state whole — so restoring an older backup restores its mark too, and the
+/// days since are caught up. A pack without one (from before either app kept it)
+/// starts here from the day it is first run; the web catches it up from each start.
 public enum AutoPostMark {
     /// The app_state key holding the day.
     public static let stateKey = "scheduledAutoPostThrough"
@@ -607,7 +644,7 @@ public enum AutoPostMark {
 /// add after that day (no exchange rate) is still really missed, and the mark — the
 /// latest run — would hide it. Kept by `autoPostDueScheduled` (`recordAutoPostSince`),
 /// which the app runs straight after the sheet saves. Native-first app_state, like
-/// the mark: the web ignores the key, and an export carries it.
+/// the mark: the web keeps it too since finch#1058, and an export carries it.
 public enum AutoPostSince {
     /// The app_state key holding the map.
     public static let stateKey = "scheduledAutoPostSince"
@@ -621,6 +658,28 @@ public enum AutoPostSince {
     }
 
     static func save(_ db: Database, _ map: [String: String]) throws {
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        try AppDomain.setAppState(db, stateKey, String(data: try enc.encode(map), encoding: .utf8) ?? "{}")
+    }
+}
+
+/// The dates the web's generator had no exchange rate for (`app_state.scheduledRefused`):
+/// `{ templateId: ["yyyy-MM-dd", …] }`, each list sorted. The web's Scheduled page names
+/// them until they are posted or skipped. Only the parity action writes it here; the app
+/// neither reads nor writes it, and an export carries it.
+public enum ScheduledRefused {
+    /// The app_state key holding the map.
+    public static let stateKey = "scheduledRefused"
+
+    /// The whole map; `[:]` when absent or unreadable.
+    public static func load(_ db: Database) throws -> [String: [String]] {
+        guard let raw = try AppDomain.getAppState(db, stateKey), let data = raw.data(using: .utf8),
+              let map = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return map.mapValues { $0.filter(isYMD) }.filter { !$0.value.isEmpty }
+    }
+
+    static func save(_ db: Database, _ map: [String: [String]]) throws {
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
         try AppDomain.setAppState(db, stateKey, String(data: try enc.encode(map), encoding: .utf8) ?? "{}")

@@ -333,10 +333,25 @@ public enum Transactions {
         return entryId
     }
 
+    /// The entry of the purchase a refund is for, named by a `Tx.id` (an account
+    /// posting) or an entry id; nil means no link. A purchase that isn't there any
+    /// more is refused, or the refund would be saved without its link; so is one of
+    /// `refund`, the entries being saved. The web's `purchaseEntryId`.
+    static func purchaseEntryId(_ db: Database, _ id: String?, refund: [String] = []) throws -> String? {
+        guard let id else { return nil }
+        guard let entryId = try Entries.resolveEntryRef(db, id)?.entryId else {
+            throw I18nError("error.refund.purchaseGone", [:], "The purchase this refunds is not there any more")
+        }
+        if refund.contains(entryId) {
+            throw I18nError("error.refund.ofItself", [:], "A transaction can't be the refund of itself")
+        }
+        return entryId
+    }
+
     private static func addTransactionUnmarked(_ db: Database, _ args: Args) throws -> String {
       try Dedup.wrap {
         let a = try args.to(AddInput.self)
-        let refundedEntryId = try a.refundedTransactionId.flatMap { try Entries.resolveEntryRef(db, $0)?.entryId }
+        let refundedEntryId = try purchaseEntryId(db, a.refundedTransactionId)
         // Merchants are global — no cross-ledger counterparty guard.
         let counterpartyId = a.counterpartyId
         let kind = a.kind.flatMap(Entries.Kind.init(rawValue:)) ?? (a.amount > 0 ? Entries.Kind.income : .expense)
@@ -585,7 +600,7 @@ public enum Transactions {
         if has("note") { ep.notes = .set(strOrNil(patch["note"])) }
         if case .string(let s)? = patch["kind"], let k = Entries.Kind(rawValue: s) { ep.kind = .set(k) }
         if has("refundedTransactionId") {
-            ep.refundedEntryId = .set(try strOrNil(patch["refundedTransactionId"]).flatMap { try Entries.resolveEntryRef(db, $0)?.entryId })
+            ep.refundedEntryId = .set(try purchaseEntryId(db, strOrNil(patch["refundedTransactionId"]), refund: [entryId]))
         }
         if case .string(let s)? = patch["status"], let st = Entries.Status(rawValue: s) { ep.status = .set(st) }
 

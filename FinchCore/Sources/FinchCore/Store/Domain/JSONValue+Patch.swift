@@ -78,3 +78,14 @@ func isYMD(_ s: String) -> Bool {
     guard p.count == 3, p[0].count == 4, p[1].count == 2, p[2].count == 2 else { return false }
     return p.allSatisfy { $0.allSatisfy(\.isNumber) }
 }
+
+/// A real day written YYYY-MM-DD: "2026-02-30" and "9999-99-99" are not (mirrors the
+/// web's `isCalendarDate`).
+func isCalendarDate(_ s: String) -> Bool {
+    guard isYMD(s) else { return false }
+    let p = s.split(separator: "-").compactMap { Int($0) }
+    guard p.count == 3, (1...12).contains(p[1]) else { return false }
+    let leap = (p[0] % 4 == 0 && p[0] % 100 != 0) || p[0] % 400 == 0
+    let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    return (1...days[p[1] - 1]).contains(p[2])
+}

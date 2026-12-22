@@ -14,9 +14,9 @@ import GRDB
 /// rearranged. `interledger_link_id` ties the two so the app can treat them as
 /// one thing.
 ///
-/// **NATIVE-ONLY**, like `setEntryAttachment` and friends: the web has no action
-/// that writes this, which is what keeps the whole feature — schema included —
-/// off the web side without diverging anything the parity gates compare.
+/// The web writes the same pairs (`lib/db/domain/transfers/mutations.ts`), and the
+/// write-parity sequence creates and confirms them. Confirming either half confirms
+/// both: `Transactions.confirmWithLinkedHalf`.
 public enum Interledger {
     public static let handlers: [ActionName: Apply.Handler] = [
         .createInterledgerTransfer: create,
@@ -123,7 +123,7 @@ public enum Interledger {
 
     /// Both halves of the pair an entry belongs to, in a stable order. Returns []
     /// when the id is not part of one.
-    private static func pair(_ db: Database, _ id: String) throws -> [String] {
+    static func pair(_ db: Database, _ id: String) throws -> [String] {
         let entryId = try entryId(db, id)
         guard let link = try String.fetchOne(db, sql:
             "SELECT interledger_link_id FROM entries WHERE id = ?", arguments: [entryId]) else { return [] }

@@ -154,8 +154,6 @@ enum SaveTransaction {
                     """, arguments: [ref.entryId]) } ?? []
 
             let status = a.status.flatMap(Entries.Status.init(rawValue:))
-            let refundedEntryId = try a.refundedTransactionId
-                .flatMap { try Entries.resolveEntryRef(db, $0)?.entryId }
 
             // SHAPE DERIVATION (Decision 15). The CATEGORY count decides, not the
             // card count:
@@ -179,6 +177,8 @@ enum SaveTransaction {
                     existingIds = [ref.entryId]
                 }
             }
+            // A grid is several entries, and none of them can be what it refunds.
+            let refundedEntryId = try Transactions.purchaseEntryId(db, a.refundedTransactionId, refund: existingIds)
             // Match rows to existing entries BY CARD (Decision 21): a card that is
             // still here keeps its entry, its id, its receipt and its reconcile
             // marks. Minting fresh ids instead would destroy all three on an

@@ -45,6 +45,13 @@ final class ErrorTextTests: XCTestCase {
         }
     }
 
+    func test_zh_refundLinkRefusals_haveChinese() {
+        for code in ["error.refund.purchaseGone", "error.refund.ofItself"] {
+            let s = i18nMessage(I18nError(code, [:], "Fallback"), zh: true)
+            XCTAssertTrue(s.contains("退款"), "\(code): \(s)")
+        }
+    }
+
     func test_zh_withoutAnEntry_fallsBackToEnglish() {
         let e = I18nError("error.not.a.code", [:], "Fallback")
         XCTAssertEqual(i18nMessage(e, zh: true), "Fallback")

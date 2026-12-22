@@ -6,14 +6,22 @@ import FinchCore
 struct RefundSourcePickerView: View {
     @EnvironmentObject private var store: FinchStore
     @Environment(\.dismiss) private var dismiss
+    /// The entries being edited: a transaction can't be the refund of itself.
+    var refund: Set<String> = []
     let onPick: (String?) -> Void
     @State private var query = ""
 
     private var expenses: [Tx] {
-        store.txns
-            .filter { $0.ledgerId == store.activeLedgerId && ($0.kind == "expense" || $0.amount < 0) }
+        Self.sources(store.txns, ledgerId: store.activeLedgerId, refund: refund)
             .filter { query.isEmpty || $0.merchant.localizedCaseInsensitiveContains(query) }
             .sorted { ($0.date, $0.time ?? "") > ($1.date, $1.time ?? "") }
+    }
+
+    static func sources(_ txns: [Tx], ledgerId: String, refund: Set<String>) -> [Tx] {
+        txns.filter {
+            $0.ledgerId == ledgerId && ($0.kind == "expense" || $0.amount < 0)
+                && !refund.contains($0.entryId ?? $0.id)
+        }
     }
 
     var body: some View {

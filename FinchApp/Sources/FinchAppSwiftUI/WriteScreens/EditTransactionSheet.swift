@@ -105,6 +105,11 @@ struct EditTransactionSheet: View {
         return store.txns.filter { $0.groupId == gid }
     }
 
+    /// The entries this sheet saves: every card's for a grid, else the one.
+    private var editedEntryIds: Set<String> {
+        Set((groupRows + [liveTxn]).map { $0.entryId ?? $0.id })
+    }
+
     /// Whether the money is divided on page 2 — for ANY split, one axis or two.
     ///
     /// Counts TICKED rows, not `payload`: the pickers no longer collect amounts,
@@ -547,7 +552,7 @@ struct EditTransactionSheet: View {
                     onSave: save)
             }
             .quickLookPreview($previewURL)
-            .sheet(isPresented: $showingRefundPicker) { RefundSourcePickerView { refundedTxId = $0 } }
+            .sheet(isPresented: $showingRefundPicker) { RefundSourcePickerView(refund: editedEntryIds) { refundedTxId = $0 } }
             .onAppear {
                 attachments = store.attachments(for: txn.id)
                 if currencyCode.isEmpty { currencyCode = accountCurrency }

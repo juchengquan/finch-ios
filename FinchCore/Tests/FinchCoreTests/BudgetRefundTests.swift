@@ -51,11 +51,17 @@ final class BudgetRefundTests: XCTestCase {
     }
 
     /// The spending the web's rollover counts for April (`spentInRange` in
-    /// `lib/budgets/rollover.ts`): the plain category legs of confirmed expenses and refunds.
+    /// `lib/budgets/rollover.ts`): the plain category legs of confirmed expenses and refunds,
+    /// and of one paid from several accounts only the filtered accounts' part. The rollover
+    /// runs on the web only; this app reads what it stored.
     private func rolloverSpent(_ q: DatabaseQueue, categories: [String], accounts: [String]) throws -> Double {
         func list(_ ids: [String]) -> String { ids.map { "'\($0)'" }.joined(separator: ",") }
+        let part = accounts.isEmpty ? "1" : """
+            (SELECT SUM(CASE WHEN a.account_id IN (\(list(accounts))) THEN a.amount_base ELSE 0 END) / SUM(a.amount_base)
+               FROM postings a WHERE a.entry_id = e.id AND a.account_id IS NOT NULL)
+            """
         return try q.read { db in try Double.fetchOne(db, sql: """
-            SELECT COALESCE(ROUND(SUM(p.amount_base), 2), 0) FROM postings p JOIN entries e ON e.id = p.entry_id
+            SELECT COALESCE(ROUND(SUM(p.amount_base * \(part)), 2), 0) FROM postings p JOIN entries e ON e.id = p.entry_id
              WHERE e.ledger_id = 'l1' AND e.date BETWEEN '2026-04-01' AND '2026-04-30'
                AND e.kind IN ('expense','refund') AND e.status = 'confirmed' AND p.account_id IS NULL
                AND (p.category_id IS NULL OR (SELECT c.kind FROM categories c WHERE c.id = p.category_id) != 'equity')
@@ -81,6 +87,8 @@ final class BudgetRefundTests: XCTestCase {
         let filters: [(categories: [String], covered: [String], accounts: [String])] = [
             (["c1"], ["c1", "c1-sub"], []), (["c2"], ["c2"], []), ([], [], ["yen"]), ([], [], ["a1", "a2"]),
             (["c1"], ["c1", "c1-sub"], ["a1", "a2"]), ([], [], []),
+            // Each paid its share of a purchase made on both.
+            ([], [], ["a1"]), ([], [], ["a2"]), (["c1"], ["c1", "c1-sub"], ["a2"]),
         ]
         for f in filters {
             let used = Selectors.budgetProgress(budget(categories: f.categories, accounts: f.accounts), txns, "2026-04-30", nodes).used

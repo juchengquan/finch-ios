@@ -523,7 +523,8 @@ final class AutoPostDueTests: XCTestCase {
         XCTAssertEqual(try occurrences(q, "bad"), [])
     }
 
-    /// The parity action skips the same way (and so does the web's).
+    /// The parity action skips the same way (and so does the web's), and writes the
+    /// dates down until they are posted, skipped, or their template is gone.
     func test_parityAction_skipsAnOccurrenceWithNoRate() throws {
         let q = try seeded()
         try q.write { db in
@@ -534,5 +535,33 @@ final class AutoPostDueTests: XCTestCase {
         try Apply.apply(dbQueue: q, action: "generateDueScheduled", args: Args(["today": .string("2026-02-20")]))
         XCTAssertEqual(try occurrences(q), ["2026-01-15", "2026-02-15"])
         XCTAssertEqual(try occurrences(q, "s2"), [])
+
+        func refused() throws -> [String: [String]] { try q.read { try ScheduledRefused.load($0) } }
+        XCTAssertEqual(try refused(), ["s2": ["2026-01-15", "2026-02-15"]])
+        try load(q, "2026-04-20")
+        XCTAssertEqual(try refused(), ["s2": ["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"]])
+        try Apply.apply(dbQueue: q, action: "setExchangeRate", args: Args([
+            "date": .string("2026-04-20"), "currency": .string("KRW"), "rate": .double(0.00072)]))
+        try Apply.apply(dbQueue: q, action: "postScheduled",
+                        args: Args(["templateId": .string("s2"), "date": .string("2026-01-15")]))
+        try Apply.apply(dbQueue: q, action: "skipScheduledOccurrence",
+                        args: Args(["templateId": .string("s2"), "date": .string("2026-02-15")]))
+        try load(q, "2026-05-20")
+        XCTAssertEqual(try occurrences(q, "s2"), ["2026-01-15", "2026-05-15"])
+        XCTAssertEqual(try refused(), ["s2": ["2026-03-15", "2026-04-15"]])
+        try Apply.apply(dbQueue: q, action: "deleteScheduled", args: Args(["id": .string("s2")]))
+        try load(q, "2026-05-21")
+        XCTAssertEqual(try refused(), [:])
+    }
+
+    /// The app's own generator tells the user instead, and writes nothing down.
+    func test_theAppsGenerator_writesNoRefusedDates() throws {
+        let q = try seeded()
+        try q.write { db in
+            try db.execute(sql: "INSERT INTO accounts (id,ledger_id,name,type,currency,current_balance,sort_order,include_in_net_worth,is_active,created_at,updated_at) VALUES ('krw','l1','Seoul','cash','KRW',0,0,1,1,datetime('now'),datetime('now'))")
+        }
+        try create(q, extra: ["accountId": .string("krw")])
+        XCTAssertEqual(try runReporting(q, "2026-10-15").refused.count, 1)
+        XCTAssertNil(try q.read { try AppDomain.getAppState($0, ScheduledRefused.stateKey) })
     }
 }

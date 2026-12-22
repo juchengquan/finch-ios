@@ -139,9 +139,10 @@ public enum Scheduled {
     ///
     /// The PARITY action: the web's page-load generator. It keeps the same mark and
     /// the same `AutoPostSince` as the app's own `autoPostDueScheduled` below (so
-    /// neither app books what the other settled, finch#1058), with one difference:
-    /// with no mark yet, it catches up from each template's start date. The app never
-    /// calls it.
+    /// neither app books what the other settled, finch#1058), with two differences:
+    /// with no mark yet, it catches up from each template's start date; and it writes
+    /// down the dates it had no exchange rate for (`ScheduledRefused`), where the app
+    /// sends a notification. The app never calls it.
     static func generateDue(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let today: String?; let time: String? }
         let parsed = try? args.to(A.self)
@@ -149,10 +150,30 @@ public enum Scheduled {
         let explicitTime = (parsed?.time).flatMap { $0 }
         let mark = try AutoPostMark.load(db)
         let since = mark.map { floor(after: $0, today: today) }
-        _ = try materializeDue(db, today: today, explicitTime: explicitTime, since: since)
+        let run = try materializeDue(db, today: today, explicitTime: explicitTime, since: since)
         guard isYMD(today) else { return }
         if mark.map({ $0 < today }) ?? true { try AutoPostMark.save(db, today) }
         try recordAutoPostSince(db, from: since, today: today)
+        try recordRefused(db, run.refused.filter { $0.error.code == "error.fx.noRate" })
+    }
+
+    /// Add a run's refused dates to the ones before, less those posted or skipped
+    /// since and those of a deleted template. Mirrors the web's `recordRefused`.
+    private static func recordRefused(_ db: Database, _ refused: [AutoPostRefusal]) throws {
+        let before = try ScheduledRefused.load(db)
+        let skips = try ScheduledSkips.load(db)
+        var after = before
+        for r in refused { after[r.templateId, default: []].append(r.occurrence) }
+        for (id, dates) in after {
+            guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM scheduled_templates WHERE id = ?)", arguments: [id]) == true else {
+                after[id] = nil
+                continue
+            }
+            let posted = try String.fetchAll(db, sql: "SELECT COALESCE(occurrence_date, date) FROM entries WHERE source_template_id = ?", arguments: [id])
+            let left = Set(dates).subtracting(posted).subtracting(skips[id] ?? [])
+            after[id] = left.isEmpty ? nil : left.sorted()
+        }
+        if after != before { try ScheduledRefused.save(db, after) }
     }
 
     /// The first day a run on `today` covers, after a last run on `mark`: the day
@@ -586,8 +607,9 @@ public struct AutoPostRefusal: Equatable, Sendable {
     }
 }
 
-/// The last day `autoPostDueScheduled` ran (`app_state.scheduledAutoPostThrough`,
-/// `yyyy-MM-dd`) — the floor below which auto-post never generates.
+/// The last day a generator ran, this app's `autoPostDueScheduled` or the web's
+/// `generateDueScheduled` (`app_state.scheduledAutoPostThrough`, `yyyy-MM-dd`) — the
+/// floor below which neither generates.
 ///
 /// Native-first, like `LedgerOrder`: a value in app_state, so no schema change, no
 /// `SCHEMA_VERSION` bump. The web reads and moves the same key since finch#1058
@@ -636,6 +658,28 @@ public enum AutoPostSince {
     }
 
     static func save(_ db: Database, _ map: [String: String]) throws {
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        try AppDomain.setAppState(db, stateKey, String(data: try enc.encode(map), encoding: .utf8) ?? "{}")
+    }
+}
+
+/// The dates the web's generator had no exchange rate for (`app_state.scheduledRefused`):
+/// `{ templateId: ["yyyy-MM-dd", …] }`, each list sorted. The web's Scheduled page names
+/// them until they are posted or skipped. Only the parity action writes it here; the app
+/// neither reads nor writes it, and an export carries it.
+public enum ScheduledRefused {
+    /// The app_state key holding the map.
+    public static let stateKey = "scheduledRefused"
+
+    /// The whole map; `[:]` when absent or unreadable.
+    public static func load(_ db: Database) throws -> [String: [String]] {
+        guard let raw = try AppDomain.getAppState(db, stateKey), let data = raw.data(using: .utf8),
+              let map = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return map.mapValues { $0.filter(isYMD) }.filter { !$0.value.isEmpty }
+    }
+
+    static func save(_ db: Database, _ map: [String: [String]]) throws {
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
         try AppDomain.setAppState(db, stateKey, String(data: try enc.encode(map), encoding: .utf8) ?? "{}")

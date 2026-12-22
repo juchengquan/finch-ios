@@ -1,0 +1,202 @@
+{
+  "name": "refund-outside-the-filters",
+  "selector": "budgetProgress",
+  "input": {
+    "budget": {
+      "id": "b1",
+      "ledgerId": "personal",
+      "groupId": null,
+      "name": "Food",
+      "notes": null,
+      "icon": null,
+      "color": null,
+      "type": "expense",
+      "amount": 400,
+      "saved": 0,
+      "carryForward": 0,
+      "frequency": "monthly",
+      "startDate": "2026-01-01",
+      "endDate": null,
+      "isRecurring": 1,
+      "rollover": 0,
+      "rolloverLimit": null,
+      "pendingAmount": null,
+      "lastRolledPeriod": null,
+      "accountIds": [
+        "a1"
+      ],
+      "categoryIds": [
+        "food"
+      ],
+      "warningPct": 80,
+      "tagIds": [
+        "work"
+      ],
+      "counterpartyIds": [
+        "c1"
+      ]
+    },
+    "txns": [
+      {
+        "id": "lunch-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": -100,
+        "account": "a1",
+        "date": "2026-05-03",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "lunch",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "hit-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 10,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "hit",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "category-p",
+        "merchant": "Shop",
+        "category": "transport",
+        "amount": 1,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "category",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "account-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 2,
+        "account": "a2",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "account",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "tag-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 3,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "tag",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "home"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "merchant-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 4,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "merchant",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c2"
+      },
+      {
+        "id": "earlier-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 5,
+        "account": "a1",
+        "date": "2026-04-30",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "earlier",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      },
+      {
+        "id": "ledger-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 6,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "family",
+        "entryId": "ledger",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "tags": [
+          "work"
+        ],
+        "counterpartyId": "c1"
+      }
+    ],
+    "today": "2026-05-20",
+    "categories": [
+      {
+        "id": "food",
+        "parentId": null
+      },
+      {
+        "id": "coffee",
+        "parentId": "food"
+      },
+      {
+        "id": "transport",
+        "parentId": null
+      }
+    ]
+  },
+  "expected": {
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "base": 400,
+    "used": 90,
+    "remaining": 310,
+    "pct": 23,
+    "over": false
+  }
+}

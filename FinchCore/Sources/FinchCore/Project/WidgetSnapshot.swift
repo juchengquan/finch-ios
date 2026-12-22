@@ -26,7 +26,9 @@ public struct BudgetSnapshotItem: Codable, Equatable, Sendable, Identifiable {
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var netWorth: Double
     public var currency: String
-    public var budgetUsedPct: Int      // 0…100 across all budgets this period
+    /// Across all spending budgets this period. Over 100 when overspent, below 0 when
+    /// more was refunded than spent.
+    public var budgetUsedPct: Int
     public var weeklySpent: Double
     public var generatedAt: String
     public var accounts: [AccountSnapshotItem]?

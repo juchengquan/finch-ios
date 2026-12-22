@@ -493,8 +493,16 @@ public enum Selectors {
         return 0
     }
 
-    /// Sum of budget-matched activity in [from, to] — the accumulation shared by
-    /// budgetProgress (current cycle) and budgetCycleHistory (each past cycle).
+    /// What a matched row adds to a budget's used figure; 0 when it counts for nothing.
+    /// A spending budget adds what went out and takes a refund off again (finch#1052), as
+    /// `categorySpend` and the web's rollover do; any other money in is not a refund and
+    /// leaves it alone. An income budget adds what came in. Mirrors the web's `usedBy`.
+    private static func usedBy(_ t: Tx, _ budget: BudgetRow, _ matchSet: Set<String>) -> Double {
+        let amt = matchedAmount(t, matchSet)
+        if budget.type == "expense" { return amt < 0 || kindOf(t) == "refund" ? -amt : 0 }
+        return amt > 0 ? amt : 0
+    }
+
     /// A transaction as a single comparable moment, "yyyy-MM-dd HH:mm". One with no
     /// time of its own reads as midnight — the assumption every date-only comparison
     /// in the engine already makes.
@@ -513,6 +521,9 @@ public enum Selectors {
         return t.date <= to
     }
 
+    /// Sum of budget-matched activity in [from, to] — the accumulation shared by
+    /// budgetProgress (current cycle) and budgetCycleHistory (each past cycle). A refund
+    /// counts in the window of its own date, so a window can end up below zero.
     static func usedInWindow(_ budget: BudgetRow, _ txns: [Tx], _ matchSet: Set<String>,
                              _ accountSet: Set<String>?, from: String, to: String,
                              fromTime: String? = nil, toTime: String? = nil) -> Double {
@@ -533,9 +544,7 @@ public enum Selectors {
             if let accountSet, !accountSet.contains(t.account) { continue }
             if let tagSet, !(t.tags ?? []).contains(where: { tagSet.contains($0) }) { continue }
             if let cpSet, t.counterpartyId == nil || !cpSet.contains(t.counterpartyId!) { continue }
-            let amt = matchedAmount(t, matchSet)
-            if budget.type == "expense" { if amt < 0 { used += -amt } }
-            else if amt > 0 { used += amt }
+            used += usedBy(t, budget, matchSet)
         }
         return used
     }
@@ -601,8 +610,7 @@ public enum Selectors {
             if let accountSet, !accountSet.contains(t.account) { continue }
             if let tagSet, !(t.tags ?? []).contains(where: { tagSet.contains($0) }) { continue }
             if let cpSet, t.counterpartyId == nil || !cpSet.contains(t.counterpartyId!) { continue }
-            let amt = matchedAmount(t, matchSet)
-            if budget.type == "expense" ? (amt < 0) : (amt > 0) { out.append(t) }
+            if usedBy(t, budget, matchSet) != 0 { out.append(t) }
         }
         return out.sorted { $0.date != $1.date ? $0.date > $1.date : ($0.time ?? "") > ($1.time ?? "") }
     }

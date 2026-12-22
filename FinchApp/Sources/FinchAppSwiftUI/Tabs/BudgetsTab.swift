@@ -503,7 +503,7 @@ struct BudgetRowView: View {
                 Text("\(store.displayMoneyBase(progress.used)) / \(store.displayMoneyBase(progress.base))")
                     .font(.body)
             }
-            ProgressView(value: min(Double(progress.pct) / 100, 1.0))
+            ProgressView(value: BudgetThreshold.fill(Double(progress.pct) / 100))
                 .tint(isGoal ? .green : BudgetThreshold.color(pct: progress.pct))   // native enhancement
             HStack(spacing: 0) {
                 // Percentage on every item (red when an expense is over budget); the

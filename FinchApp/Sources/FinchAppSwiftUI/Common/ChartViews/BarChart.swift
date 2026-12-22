@@ -23,6 +23,9 @@ struct BarChart: View {
         let id = UUID()
         let label: String
         let value: Double
+        /// The figure VoiceOver reads, when the bar can't show it: a budget cycle with
+        /// more refunded than spent is an empty bar, but not a zero.
+        var spoken: Double? = nil
         let color: Color
     }
 
@@ -32,7 +35,7 @@ struct BarChart: View {
                 BarMark(x: .value(xLabel, point.label), y: .value(yLabel, point.value))
                     .foregroundStyle(point.color)
                     .accessibilityLabel(Text(point.label))
-                    .accessibilityValue(Text(format(point.value)))
+                    .accessibilityValue(Text(format(point.spoken ?? point.value)))
             }
             if let referenceLine {
                 RuleMark(y: .value(yLabel, referenceLine))

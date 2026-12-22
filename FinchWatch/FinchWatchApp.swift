@@ -75,7 +75,7 @@ struct GlanceView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Net worth").font(.caption2).foregroundStyle(.secondary)
                     Text(money(snap.netWorth, snap)).font(.title3).fontWeight(.semibold).minimumScaleFactor(0.6)
-                    Gauge(value: Double(snap.budgetUsedPct), in: 0...100) {
+                    Gauge(value: Double(max(0, snap.budgetUsedPct)), in: 0...100) {
                         Text("Budget")
                     } currentValueLabel: {
                         Text("\(snap.budgetUsedPct)%")

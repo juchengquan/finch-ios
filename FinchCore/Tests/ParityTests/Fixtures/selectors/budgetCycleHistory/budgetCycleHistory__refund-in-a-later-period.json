@@ -1,0 +1,148 @@
+{
+  "name": "refund-in-a-later-period",
+  "selector": "budgetCycleHistory",
+  "input": {
+    "budget": {
+      "id": "b1",
+      "ledgerId": "personal",
+      "groupId": null,
+      "name": "Food",
+      "notes": null,
+      "icon": null,
+      "color": null,
+      "type": "expense",
+      "amount": 100,
+      "saved": 0,
+      "carryForward": 25,
+      "frequency": "monthly",
+      "startDate": "2026-02-01",
+      "endDate": null,
+      "isRecurring": 1,
+      "rollover": 0,
+      "rolloverLimit": null,
+      "pendingAmount": null,
+      "lastRolledPeriod": null,
+      "accountIds": [],
+      "categoryIds": [
+        "food"
+      ],
+      "warningPct": 80
+    },
+    "txns": [
+      {
+        "id": "jacket-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": -300,
+        "account": "a1",
+        "date": "2026-03-28",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "jacket",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "lunch-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": -40,
+        "account": "a1",
+        "date": "2026-04-02",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "lunch",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "back-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 300,
+        "account": "a1",
+        "date": "2026-04-03",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "back",
+        "kind": "refund",
+        "accountLegCount": 1
+      },
+      {
+        "id": "shoes-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": -130,
+        "account": "a1",
+        "date": "2026-05-03",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "shoes",
+        "kind": "expense",
+        "accountLegCount": 1
+      },
+      {
+        "id": "shoes-back-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": 30,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "shoes-back",
+        "kind": "refund",
+        "accountLegCount": 1
+      }
+    ],
+    "today": "2026-05-20",
+    "categories": [
+      {
+        "id": "food",
+        "parentId": null
+      },
+      {
+        "id": "coffee",
+        "parentId": "food"
+      },
+      {
+        "id": "transport",
+        "parentId": null
+      }
+    ]
+  },
+  "expected": [
+    {
+      "from": "2026-02-01",
+      "to": "2026-02-28",
+      "used": 0,
+      "base": 100,
+      "over": false,
+      "isCurrent": false
+    },
+    {
+      "from": "2026-03-01",
+      "to": "2026-03-31",
+      "used": 300,
+      "base": 100,
+      "over": true,
+      "isCurrent": false
+    },
+    {
+      "from": "2026-04-01",
+      "to": "2026-04-30",
+      "used": -260,
+      "base": 100,
+      "over": false,
+      "isCurrent": false
+    },
+    {
+      "from": "2026-05-01",
+      "to": "2026-05-31",
+      "used": 100,
+      "base": 125,
+      "over": false,
+      "isCurrent": true
+    }
+  ]
+}

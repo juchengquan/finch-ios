@@ -52,6 +52,24 @@ final class BudgetSummaryTests: XCTestCase {
         XCTAssertEqual(s.remainingBase, 0, accuracy: 0.001)
     }
 
+    /// More refunded than spent (finch#1052): more than the budget is left, nothing is over.
+    func test_spend_below_zero() {
+        let prog: [String: (used: Double, base: Double, over: Bool)] = ["back": (-120, 400, false), "food": (50, 100, false)]
+        let s = BudgetSummary.compute([budget("back"), budget("food")]) { prog[$0.id]! }
+        XCTAssertEqual(s.spentBase, -70, accuracy: 0.001)
+        XCTAssertEqual(s.remainingBase, 570, accuracy: 0.001)
+        XCTAssertEqual(s.overCount, 0)
+    }
+
+    /// The bar is empty below zero and full above the limit, never reversed.
+    func test_bar_fill() {
+        XCTAssertEqual(BudgetThreshold.fill(-0.3), 0)
+        XCTAssertEqual(BudgetThreshold.fill(0), 0)
+        XCTAssertEqual(BudgetThreshold.fill(0.45), 0.45)
+        XCTAssertEqual(BudgetThreshold.fill(1.2), 1)
+        XCTAssertEqual(BudgetThreshold.color(pct: -30), .green)
+    }
+
     func test_threshold_bands() {
         XCTAssertEqual(BudgetThreshold.color(pct: 50), .green)
         XCTAssertEqual(BudgetThreshold.color(pct: 69), .green)

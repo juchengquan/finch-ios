@@ -36,7 +36,7 @@ struct BudgetSummaryCard: View {
                             .font(.caption.weight(.semibold)).foregroundStyle(.red)
                     }
                 }
-                ProgressView(value: min(summary.spentBase / max(summary.budgetBase, 0.01), 1.0))
+                ProgressView(value: BudgetThreshold.fill(summary.spentBase / max(summary.budgetBase, 0.01)))
                     .tint(BudgetThreshold.color(pct: overallPct))
                 Text("\(store.displayMoneyBase(summary.spentBase)) spent · of \(store.displayMoneyBase(summary.budgetBase))")
                     .font(.caption).foregroundStyle(.secondary)

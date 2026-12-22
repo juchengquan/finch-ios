@@ -191,7 +191,7 @@ final class BudgetDetailVC: UIViewController {
                 cell.contentConfiguration = UIHostingConfiguration {
                     BarChart(data: points.map { p in
                         BarChart.DataPoint(label: AppDate.budgetCycleLabel(p.from, frequency: budget.frequency),
-                                           value: p.used,
+                                           value: max(0, p.used), spoken: p.used,
                                            color: (p.over ? Color.red : Color.green)
                                                .opacity(Self.barOpacity(p, selected: selected)))
                     }, xLabel: "Cycle", yLabel: "Spent", format: self.store.displayMoneyBase, masked: self.store.privacyMode,
@@ -590,7 +590,7 @@ private struct BudgetProgressBlock: View {
                 Text("+\(store.displayMoneyBase(budget.carryForward)) carried over")
                     .font(.caption).foregroundStyle(.green)
             }
-            ProgressView(value: min(Double(progress.pct) / 100, 1.0))
+            ProgressView(value: BudgetThreshold.fill(Double(progress.pct) / 100))
                 .tint(progress.over ? .red : (progress.pct >= 70 ? .yellow : .green))
             HStack {
                 Text("\(store.displayMoneyBase(progress.remaining)) left")
@@ -629,7 +629,7 @@ private struct CycleSummaryBlock: View {
                 Spacer()
                 if cycle.over { Text("Over").font(.caption).foregroundStyle(.red) }
             }
-            ProgressView(value: min(Double(pct) / 100, 1.0))
+            ProgressView(value: BudgetThreshold.fill(Double(pct) / 100))
                 .tint(cycle.over ? .red : (pct >= 70 ? .yellow : .green))
             HStack {
                 Text("\(store.displayMoneyBase(cycle.base - cycle.used)) left")

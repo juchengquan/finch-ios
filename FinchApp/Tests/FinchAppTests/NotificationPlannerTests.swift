@@ -35,6 +35,21 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertTrue(under.filter { $0.kind == .budgetWarning }.isEmpty)
     }
 
+    /// A refund takes the budget back under its warning (finch#1052), and the alert with
+    /// it; the figures in one still over it are net of refunds.
+    func test_budgetWarning_isNetOfRefunds() {
+        func warnings(refunded: Double) -> [PlannedNotification] {
+            let back = Tx(id: "t2", merchant: "Shop", category: "food", amount: refunded, account: "a1", date: "2026-05-12",
+                          pending: false, ledgerId: "l1", currency: "USD", nativeAmount: refunded, kind: "refund")
+            return NotificationPlanner.plan(
+                budgets: [budget(id: "b1", cat: "food", amount: 100, warn: 80)],
+                txns: [back, expense("t1", -120, cat: "food", date: "2026-05-10")], scheduled: [], categories: [],
+                today: "2026-05-15", wallToday: "2026-05-15", ledgerId: "l1", enabled: [.budgetWarning], money: money)
+        }
+        XCTAssertEqual(warnings(refunded: 30).map(\.body), ["90% used — 90.00 of 100.00."])
+        for amount in [50.0, 120, 200] { XCTAssertTrue(warnings(refunded: amount).isEmpty, "\(amount) back") }
+    }
+
     /// BOTH scheduled templates are planned — the due one to send now, the future one
     /// dated so iOS can hold it.
     ///

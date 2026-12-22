@@ -1,0 +1,116 @@
+{
+  "name": "refund-split",
+  "selector": "budgetProgress",
+  "input": {
+    "budget": {
+      "id": "b1",
+      "ledgerId": "personal",
+      "groupId": null,
+      "name": "Food",
+      "notes": null,
+      "icon": null,
+      "color": null,
+      "type": "expense",
+      "amount": 400,
+      "saved": 0,
+      "carryForward": 0,
+      "frequency": "monthly",
+      "startDate": "2026-01-01",
+      "endDate": null,
+      "isRecurring": 1,
+      "rollover": 0,
+      "rolloverLimit": null,
+      "pendingAmount": null,
+      "lastRolledPeriod": null,
+      "accountIds": [],
+      "categoryIds": [
+        "food"
+      ],
+      "warningPct": 80
+    },
+    "txns": [
+      {
+        "id": "market-p",
+        "merchant": "Shop",
+        "category": "food",
+        "amount": -100,
+        "account": "a1",
+        "date": "2026-05-03",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "market",
+        "kind": "expense",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "m-f",
+            "categoryId": "food",
+            "amount": -60,
+            "amountBase": -60,
+            "description": null
+          },
+          {
+            "id": "m-t",
+            "categoryId": "transport",
+            "amount": -40,
+            "amountBase": -40,
+            "description": null
+          }
+        ]
+      },
+      {
+        "id": "back-p",
+        "merchant": "Shop",
+        "category": "transport",
+        "amount": 50,
+        "account": "a1",
+        "date": "2026-05-10",
+        "pending": false,
+        "ledgerId": "personal",
+        "entryId": "back",
+        "kind": "refund",
+        "accountLegCount": 1,
+        "splits": [
+          {
+            "id": "b-f",
+            "categoryId": "food",
+            "amount": 20,
+            "amountBase": 20,
+            "description": null
+          },
+          {
+            "id": "b-t",
+            "categoryId": "transport",
+            "amount": 30,
+            "amountBase": 30,
+            "description": null
+          }
+        ]
+      }
+    ],
+    "today": "2026-05-20",
+    "categories": [
+      {
+        "id": "food",
+        "parentId": null
+      },
+      {
+        "id": "coffee",
+        "parentId": "food"
+      },
+      {
+        "id": "transport",
+        "parentId": null
+      }
+    ]
+  },
+  "expected": {
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "base": 400,
+    "used": 40,
+    "remaining": 360,
+    "pct": 10,
+    "over": false
+  }
+}

@@ -6,7 +6,7 @@ import FinchCore
 /// so this has no store/engine dependency. A budget is a GOAL when
 /// `type == "income" && isRecurring == 0`; everything else is a SPEND budget.
 struct BudgetSummary: Equatable {
-    var spentBase: Double        // Σ used over spend budgets
+    var spentBase: Double        // Σ used over spend budgets (below 0 when refunds exceed it)
     var budgetBase: Double       // Σ base over spend budgets
     var remainingBase: Double    // budgetBase − spentBase (negative when overspent)
     var overCount: Int           // # spend budgets currently over budget
@@ -45,4 +45,8 @@ enum BudgetThreshold {
     static func color(pct: Int) -> Color {
         pct > 90 ? .red : (pct >= 70 ? .yellow : .green)
     }
+
+    /// How much of the bar to fill, 0…1: full once overspent, and empty when more was
+    /// refunded than spent (`used` below zero, finch#1052).
+    static func fill(_ fraction: Double) -> Double { min(max(fraction, 0), 1) }
 }

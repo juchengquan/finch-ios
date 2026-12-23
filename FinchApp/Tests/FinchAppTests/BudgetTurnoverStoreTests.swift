@@ -111,8 +111,12 @@ final class BudgetTurnoverStoreTests: XCTestCase {
         assertClosed(store, "after the delete")
         store.offerUndo(captured, count: 1)
         let offer = try XCTUnwrap(store.deleteUndo?.id)
+        // Midnight passes while it is up: the period is open again until the turnover.
+        try XCTUnwrap(store.dbQueue).inDatabase {
+            try $0.execute(sql: "UPDATE budgets SET amount = 100, pending_amount = 250, last_rolled_period = NULL WHERE id = 'due'")
+        }
         store.closeBudgetPeriodsIfDue()
-        store.reprojectActiveLedger()
+        assertClosed(store, "while the offer is up")
         XCTAssertEqual(store.deleteUndo?.id, offer)
         try store.undoDelete()
         XCTAssertTrue(store.txns.contains { $0.id == tx.id })

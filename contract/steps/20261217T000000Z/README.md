@@ -7,7 +7,7 @@ floor to itself: an older build would never count a change, renew
 silently stop protecting anything.
 
 Two halves follow this text:
-`frontend/lib/db/contract-steps/20261217T000000Z.ts` and
+`backend/db/contract-steps/20261217T000000Z.ts` and
 `ios/FinchCore/Sources/FinchCore/Storage/ContractSteps/Step20261217T000000Z.swift`.
 The era harness proves them byte-equal on every era, on both post-frozen states,
 and on `fixture/before.sql` (whose dump after the step is `fixture/after.dump`).

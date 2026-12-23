@@ -3,7 +3,7 @@
 // Reads contract/ (versions.json, schema.sql, baseline.sql, known-extras.json
 // and the steps in contract/steps/) and writes:
 //   contract/generated/Schema+Generated.swift
-//   frontend/lib/db/core/contract.generated.ts
+//   backend/db/core/contract.generated.ts
 // (plans/2026-12-15-contract-and-versions-design.md §4.2).
 //
 //   bun contract/tools/generate.ts           write both files
@@ -23,14 +23,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { buildShape, CONTRACT_COUNT_KEYS, fingerprintLines, fingerprintOfDdl, fingerprintSha256 } from '../../frontend/lib/db/core/contract-shape';
-import type { ContractStep } from '../../frontend/lib/db/core/contract-runner';
-import { PAIRED_STEPS } from '../../frontend/lib/db/contract-steps/index';
+import { buildShape, CONTRACT_COUNT_KEYS, fingerprintLines, fingerprintOfDdl, fingerprintSha256 } from '../../backend/db/core/contract-shape';
+import type { ContractStep } from '../../backend/db/core/contract-runner';
+import { PAIRED_STEPS } from '../../backend/db/contract-steps/index';
 
 export const REPO_ROOT = path.join(import.meta.dir, '..', '..');
 const CONTRACT = path.join(REPO_ROOT, 'contract');
 export const SWIFT_OUT = path.join(REPO_ROOT, 'contract/generated/Schema+Generated.swift');
-export const TS_OUT = path.join(REPO_ROOT, 'frontend/lib/db/core/contract.generated.ts');
+export const TS_OUT = path.join(REPO_ROOT, 'backend/db/core/contract.generated.ts');
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -122,7 +122,7 @@ export function readSteps(stepsDir: string, frozen: string): ContractStep[] {
       for (const f of ['README.md', 'fixture/before.sql']) {
         if (!fs.existsSync(path.join(dir, f))) fail(`${rel}: a paired step needs ${f}`);
       }
-      if (!PAIRED_STEPS[version]) fail(`${rel}: no TypeScript half registered in frontend/lib/db/contract-steps/index.ts`);
+      if (!PAIRED_STEPS[version]) fail(`${rel}: no TypeScript half registered in backend/db/contract-steps/index.ts`);
     }
     steps.push(step);
   }

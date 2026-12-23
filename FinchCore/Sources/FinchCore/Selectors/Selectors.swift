@@ -424,6 +424,27 @@ public enum Selectors {
         }
     }
 
+    /// The whole-day periods of a repeating cycle after the one named `marker` (from the
+    /// first when nil), up to the one named `last`: the windows `cycleWindow` gives, each
+    /// named by its first day. In one walk; asking `cycleWindow` for each would walk from
+    /// the start date every time, a second for a daily budget of three years.
+    static func cycleWindows(_ frequency: String, _ startDate: String, after marker: String?, through last: String) -> [CycleWindow] {
+        let start = date(startDate)
+        // A marker needn't name a period (the web's old one-day build wrote "2026-03"):
+        // it is a day, and the period holding it is the one already counted. With it
+        // resolved, the names compared are period names, which sort as days do. A marker
+        // before the start names the first period, as `cycleWindow` reads it.
+        let marker = marker.map { Selectors.cycleWindow(frequency, startDate, $0).from }
+        var out: [CycleWindow] = [], k = 0, from = start
+        while ymd(from) <= last {
+            k += 1
+            let next = periodEnd(start, frequency, k), name = ymd(from)
+            if marker.map({ name > $0 }) ?? true { out.append(CycleWindow(from: name, to: ymd(addDays(next, -1)))) }
+            from = next
+        }
+        return out
+    }
+
     /// - Parameter startTime: the moment in the day the cycle turns over, "HH:mm".
     ///   Nil — every budget until one is set — keeps the whole-day window this has
     ///   always produced, byte-for-byte.

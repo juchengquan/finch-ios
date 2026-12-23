@@ -51,7 +51,7 @@ final class SplitInsightTests: XCTestCase {
         ]
         let insights = Selectors.generateInsights(InsightContext(
             txns: txns, accounts: [], budgets: [], categories: [],
-            ledgerId: "l1", month: "2026-05", today: "2026-05-20"), fmt: { "$\($0)" })
+            ledgerId: "l1", month: "2026-05", today: "2026-05-20", budgetToday: "2026-05-20"), fmt: { "$\($0)" })
         let pending = insights.first { $0.title.contains("pending to review") }
         XCTAssertEqual(pending?.title, "1 pending to review", "one purchase awaits confirmation, not two payments")
     }

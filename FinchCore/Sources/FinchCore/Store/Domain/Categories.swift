@@ -35,25 +35,35 @@ public enum Categories {
     static func setOrder(_ db: Database, _ args: Args) throws {
         struct Move: Decodable { let id: String; let parentId: String?; let sortOrder: Int }
         struct A: Decodable { let moves: [Move] }
-        for move in try args.to(A.self).moves {
-            // A system category stays where it is, as `updateCategory` already
-            // insists; it can still be reordered among its siblings.
-            let currentParent = try String.fetchOne(db, sql: "SELECT parent_id FROM categories WHERE id = ?", arguments: [move.id])
-            if currentParent != move.parentId { try assertNotSystem(db, move.id) }
-            if let pid = move.parentId {
-                if pid == move.id {
-                    throw I18nError("error.category.selfParent", [:], "A category cannot be its own parent")
-                }
-                if try isInSubtreeOf(db, pid, move.id) {
-                    throw I18nError("error.category.underDescendant", [:],
-                                    "A category cannot be moved under its own descendant")
-                }
-                try assertSubtreeFitsUnder(db, move.id, pid)
-            }
-            try db.execute(
-                sql: "UPDATE categories SET parent_id = ?, sort_order = ?, updated_at = datetime('now') WHERE id = ?",
-                arguments: [move.parentId, move.sortOrder, move.id])
+        let moves = try args.to(A.self).moves
+        // Each move is checked against the tree the ones before it left.
+        let write = { for move in moves { try place(db, id: move.id, parentId: move.parentId, sortOrder: move.sortOrder) } }
+        // A plain reorder changes no budget, so it skips the comparison.
+        let reparents = try moves.contains {
+            try String.fetchOne(db, sql: "SELECT parent_id FROM categories WHERE id = ?", arguments: [$0.id]) != $0.parentId
         }
+        try reparents ? Budgets.editCategoriesWithRollover(db, write) : write()
+    }
+
+    /// One move of `setOrder`.
+    private static func place(_ db: Database, id: String, parentId: String?, sortOrder: Int) throws {
+        // A system category stays where it is, as `updateCategory` already
+        // insists; it can still be reordered among its siblings.
+        let currentParent = try String.fetchOne(db, sql: "SELECT parent_id FROM categories WHERE id = ?", arguments: [id])
+        if currentParent != parentId { try assertNotSystem(db, id) }
+        if let pid = parentId {
+            if pid == id {
+                throw I18nError("error.category.selfParent", [:], "A category cannot be its own parent")
+            }
+            if try isInSubtreeOf(db, pid, id) {
+                throw I18nError("error.category.underDescendant", [:],
+                                "A category cannot be moved under its own descendant")
+            }
+            try assertSubtreeFitsUnder(db, id, pid)
+        }
+        try db.execute(
+            sql: "UPDATE categories SET parent_id = ?, sort_order = ?, updated_at = datetime('now') WHERE id = ?",
+            arguments: [parentId, sortOrder, id])
     }
 
     static func create(_ db: Database, _ args: Args) throws {
@@ -107,14 +117,20 @@ public enum Categories {
         if sets.isEmpty { return }
         sets.append("updated_at = datetime('now')")
         bind.append(id)
-        try db.execute(sql: "UPDATE categories SET \(sets.joined(separator: ", ")) WHERE id = ?", arguments: StatementArguments(bind))
+        let currentParent = try String.fetchOne(db, sql: "SELECT parent_id FROM categories WHERE id = ?", arguments: [id])
+        let write = { try db.execute(sql: "UPDATE categories SET \(sets.joined(separator: ", ")) WHERE id = ?", arguments: StatementArguments(bind)) }
+        if patch.keys.contains("parentId"), currentParent != patch["parentId"]?.asString {
+            try Budgets.editCategoriesWithRollover(db, write)
+        } else {
+            try write()
+        }
     }
 
     static func delete(_ db: Database, _ args: Args) throws {
         struct A: Decodable { let id: String }
         let id = try args.to(A.self).id
         try assertNotSystem(db, id)
-        try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [id])
+        try Budgets.editCategoriesWithRollover(db) { try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [id]) }
     }
 
     /// The opening-balance, adjustment, fx and interledger categories carry the
@@ -143,8 +159,10 @@ public enum Categories {
         struct A: Decodable { let sourceId: String; let targetId: String }
         let a = try args.to(A.self)
         try validateMerge(db, source: a.sourceId, target: a.targetId)
-        try mergeOne(db, source: a.sourceId, target: a.targetId)
-        try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [a.sourceId])
+        try Budgets.editCategoriesWithRollover(db) {
+            try mergeOne(db, source: a.sourceId, target: a.targetId)
+            try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [a.sourceId])
+        }
     }
 
     /// Combine many `sourceIds` into `targetId` in one transaction (Apply wraps).
@@ -157,9 +175,11 @@ public enum Categories {
             throw I18nError("error.invalidArgs", [:], "mergeCategories requires at least one source")
         }
         for source in a.sourceIds { try validateMerge(db, source: source, target: a.targetId) }
-        for source in a.sourceIds { try mergeOne(db, source: source, target: a.targetId) }
-        for source in a.sourceIds {
-            try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [source])
+        try Budgets.editCategoriesWithRollover(db) {
+            for source in a.sourceIds { try mergeOne(db, source: source, target: a.targetId) }
+            for source in a.sourceIds {
+                try db.execute(sql: "DELETE FROM categories WHERE id = ?", arguments: [source])
+            }
         }
     }
 

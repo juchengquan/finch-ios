@@ -65,6 +65,7 @@ public enum Rules {
              WHERE e.ledger_id = ? AND e.status = 'confirmed' AND e.kind IN ('income','expense','refund')
             """, arguments: [rule.ledgerId])
 
+        var touched: [Budgets.Touched] = []
         for r in entryRows {
             guard let t = synthTx(r) else { continue }
             var patch = RulesEngine.applyRules(t, [rule])
@@ -74,15 +75,15 @@ public enum Rules {
             if let k = patch.kind, try !RuleRefs.canRekind(db, entryId: entryId, to: k) { patch.kind = nil }
 
             // A new category or kind moves this entry's spend from one budget to
-            // another. A cached rollover over its period is stale on both sides, so
-            // reset it before the change (the budgets it leaves) and after (the ones
-            // it joins), as an edit does. Mirrored in the web's backfillRule.
+            // another. A cached rollover over its period is stale on both sides, so what
+            // it touches counts from before the change (the budgets it leaves) and after
+            // (the ones it joins), as in an edit. Mirrored in the web's backfillRule.
             let movesSpend: Bool = {
                 if patch.kind != nil { return true }
                 if case .set = patch.categoryId { return true }
                 return false
             }()
-            if movesSpend { try Budgets.invalidateForEntry(db, entryId) }
+            if movesSpend { touched += try Budgets.touches(db, [entryId]) }
 
             var sets: [String] = []
             var bind: [DatabaseValueConvertible?] = []
@@ -132,8 +133,9 @@ public enum Rules {
             for tagId in patch.tagIdsAdd ?? [] {
                 try db.execute(sql: "INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)", arguments: [entryId, tagId])
             }
-            if movesSpend { try Budgets.invalidateForEntry(db, entryId) }
+            if movesSpend { touched += try Budgets.touches(db, [entryId]) }
         }
+        try Budgets.invalidateRollover(db, touched)
         try db.execute(sql: "UPDATE rules SET last_applied_at = datetime('now') WHERE id = ?", arguments: [ruleId])
     }
 

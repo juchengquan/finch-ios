@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import FinchCore
 import GRDB
@@ -670,6 +671,8 @@ public final class FinchStore: ObservableObject {
         // through `apply`: the calendar moving is not a user edit, and routing it there
         // would queue a sync mutation and re-plan notifications for every row, daily.
         try? q.write { db in try Entries.refreshPendingKind(db, today: wallToday) }
+        // Budget periods follow the calendar the same way (#24).
+        closeBudgetPeriods(q)
         // Launch defers the heavy txns projection off the first-paint path (see the
         // txns block below); every OTHER reproject — a mutation, a ledger switch —
         // projects synchronously so the change shows immediately. `isHydrating` is true
@@ -752,6 +755,48 @@ public final class FinchStore: ObservableObject {
             self.dataError = String(localized: "Couldn't load your data: \(error.localizedDescription)")
         }
     }
+
+    /// Close the budget periods that are over, in every ledger: what is left carries over,
+    /// and an amount staged for the next period becomes the limit (`Budgets.rollIfDue`).
+    /// Not through `apply`, for `pending_kind`'s reason: it isn't the user's change, so it
+    /// isn't counted for the overwrite warning, ends no undo offer and isn't synced (every
+    /// device closes the same periods). With nothing due it writes nothing. Returns whether
+    /// it closed any.
+    @discardableResult
+    private func closeBudgetPeriods(_ q: DatabaseQueue) -> Bool {
+        guard let closed = try? q.write({ try Budgets.rollIfDue($0) }), closed > 0 else { return false }
+        Task { [weak self] in
+            await self?.awaitTxnsReady()
+            // The widget and the budget alerts read these figures too. After a user's write
+            // the ambient round it queued does both.
+            guard let self, self.ambientTask == nil else { return }
+            self.refreshWidgetSnapshot()
+            await NotificationService.shared.refresh()
+        }
+        return true
+    }
+
+    /// The day may have changed: on every return to the foreground, and at midnight while
+    /// the app is open. Reloads only when a budget period closed. Opening the ledger and
+    /// every write do the same through `reprojectActiveLedger`. Not lock-gated: opening
+    /// the ledger behind the lock closes periods as well.
+    func closeBudgetPeriodsIfDue() {
+        guard let q = dbQueue, closeBudgetPeriods(q) else { return }
+        reprojectActiveLedger()
+    }
+
+    /// Midnight while the app is open; also the clock or the time zone being changed.
+    /// Called at launch; a second window's launch adds nothing.
+    func observeDayChange() {
+        guard dayChangeObservers.isEmpty else { return }
+        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in MainActor.assumeIsolated { self?.closeBudgetPeriodsIfDue() } }
+                .store(in: &dayChangeObservers)
+        }
+    }
+    private var dayChangeObservers: Set<AnyCancellable> = []
 
     /// Bumped by every `reprojectActiveLedger`; see there.
     private var projectionGeneration = 0

@@ -23,11 +23,7 @@ struct InsightsCard: View {
     @AppStorage("finch.insights.highlightsExpanded") private var expanded = false
 
     var body: some View {
-        let ctx = InsightContext(
-            txns: store.txns, accounts: store.accounts, budgets: store.budgets,
-            categories: store.pickableCategories, ledgerId: store.activeLedgerId,
-            month: String(store.today.prefix(7)), today: store.today, currency: store.baseCurrency)
-        let insights = Selectors.generateInsights(ctx, fmt: store.displayMoneyBase)
+        let insights = Selectors.generateInsights(store.insightContext, fmt: store.displayMoneyBase)
         // Custom card chrome (matches `Card`) — the header is a disclosure control,
         // so we can't reuse `Card(title:)`.
         return VStack(alignment: .leading, spacing: 10) {

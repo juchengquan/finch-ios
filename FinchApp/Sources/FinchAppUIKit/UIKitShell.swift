@@ -161,6 +161,9 @@ final class MainSceneDelegate: UIResponder, UIWindowSceneDelegate {
         // A launch that found the ledger locked by another process tries again
         // (version-checks design §2.1.1). Spotlight waits for the lock, as at launch.
         store.retryBusyLaunchOnForeground(isLocked: gate.isLocked)
+        // The day may have changed in the background. Unlocked, the reload below closes
+        // budget periods too; this call is for a return behind the lock, which skips it.
+        store.closeBudgetPeriodsIfDue()
         // After the lock decision, and with the lock window already up when it
         // locked: the `isLocked` sink presents it a main-queue turn later, and
         // dropping the cover first would show the content for that frame.

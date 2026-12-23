@@ -23,12 +23,15 @@ public struct InsightContext {
     public var ledgerId: String
     public var month: String   // "YYYY-MM"
     public var today: String
+    /// The day budget periods are read at: the real one, on which a period closes, not the
+    /// newest transaction's like `today` (#24).
+    public var budgetToday: String
     /// The ledger's base currency, for the money figures it derives.
     public var currency: String
     public init(txns: [Tx], accounts: [AccountRow], budgets: [BudgetRow], categories: [CategoryRow],
-                ledgerId: String, month: String, today: String, currency: String = "USD") {
+                ledgerId: String, month: String, today: String, budgetToday: String, currency: String = "USD") {
         self.txns = txns; self.accounts = accounts; self.budgets = budgets; self.categories = categories
-        self.ledgerId = ledgerId; self.month = month; self.today = today; self.currency = currency
+        self.ledgerId = ledgerId; self.month = month; self.today = today; self.budgetToday = budgetToday; self.currency = currency
     }
 }
 
@@ -70,7 +73,7 @@ extension Selectors {
         let nodes = c.categories.map { CategoryNode(id: $0.id, parentId: $0.parentId) }
         var worst: (name: String, p: BudgetProgress)?
         for b in c.budgets where b.type == "expense" {
-            let p = budgetProgress(b, c.txns, c.today, nodes, currency: c.currency)
+            let p = budgetProgress(b, c.txns, c.budgetToday, nodes, currency: c.currency)
             if p.over, worst == nil || (p.used - p.base) > (worst!.p.used - worst!.p.base) { worst = (b.name, p) }
         }
         guard let w = worst else { return nil }

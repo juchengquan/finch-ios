@@ -59,6 +59,16 @@ final class BudgetTodayTests: XCTestCase {
                           "budget cycles are back on the data — the 1st-of-month bug returns")
     }
 
+    /// The over-budget highlight reads budgets today; the other highlights stay with the
+    /// newest transaction's month.
+    func test_insights_readBudgetsAtTheWallClock_andTheRestAtTheNewestTransaction() async throws {
+        let store = try await loadedStore()
+        let c = store.insightContext
+        XCTAssertEqual(c.budgetToday, store.wallToday)
+        XCTAssertEqual(c.today, store.today)
+        XCTAssertEqual(c.month, String(store.today.prefix(7)))
+    }
+
     /// The bug as a user meets it: a live monthly budget's cycle must be the CURRENT
     /// calendar month. Anchored on the data it was the pack's last month instead.
     func test_monthlyBudgetCycleIsTheCurrentCalendarMonth() async throws {

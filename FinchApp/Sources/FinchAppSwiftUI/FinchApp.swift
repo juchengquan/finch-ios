@@ -73,6 +73,7 @@ struct FinchApp: App {
                     // A launch that found the ledger locked by another process tries
                     // again (version-checks design §2.1.1).
                     store.retryBusyLaunchOnForeground(isLocked: gate.isLocked)
+                    store.closeBudgetPeriodsIfDue()   // the day may have changed in the background
                     // Daily FX refresh (Frankfurter) — lock-gated like Spotlight below.
                     if !gate.isLocked { Task { await RateAutoUpdater.refreshIfDue(store: store) } }
                     // A scheduled occurrence may have fallen due while backgrounded.

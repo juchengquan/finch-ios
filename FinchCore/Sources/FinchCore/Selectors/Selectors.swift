@@ -430,8 +430,11 @@ public enum Selectors {
     /// the start date every time, a second for a daily budget of three years.
     static func cycleWindows(_ frequency: String, _ startDate: String, after marker: String?, through last: String) -> [CycleWindow] {
         let start = date(startDate)
-        // A marker before the start names the first period, as `cycleWindow` reads it.
-        let marker = marker.map { max($0, ymd(start)) }
+        // A marker needn't name a period (the web's old one-day build wrote "2026-03"):
+        // it is a day, and the period holding it is the one already counted. With it
+        // resolved, the names compared are period names, which sort as days do. A marker
+        // before the start names the first period, as `cycleWindow` reads it.
+        let marker = marker.map { Selectors.cycleWindow(frequency, startDate, $0).from }
         var out: [CycleWindow] = [], k = 0, from = start
         while ymd(from) <= last {
             k += 1

@@ -204,6 +204,29 @@ final class BudgetTurnoverTests: XCTestCase {
         }
     }
 
+    /// A marker needn't be a period's name. The web's old one-day build wrote the month
+    /// ("2026-03"); it names the period holding that day, which is already counted. Kept
+    /// as before: a marker with letters reads as the month a date parser makes of it.
+    func test_aMarkerNotNamingAPeriod_isResolvedToThePeriodHoldingIt() throws {
+        let from = "2025-01-01", to = "2026-05-01"
+        func windows(_ marker: String) -> [String] {
+            Selectors.cycleWindows("monthly", from, after: marker, through: to).map(\.from)
+        }
+        XCTAssertEqual(windows("2026-03"), ["2026-04-01", "2026-05-01"])
+        XCTAssertEqual(windows("2026-03-01"), ["2026-04-01", "2026-05-01"])
+        XCTAssertEqual(windows("2026-03-15"), ["2026-04-01", "2026-05-01"])
+        XCTAssertEqual(windows("2026-Q1"), ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01"])
+        XCTAssertEqual(windows("2026-W12"), ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01"])
+
+        // The month marker's period is not counted a second time: only April closes.
+        let q = try seeded()
+        try spend(q, -40, ["date": .string("2026-03-10")])
+        try spend(q, -50, ["date": .string("2026-04-10")])
+        try budget(q, with: ["startDate": .string("2025-01-01")], set: "last_rolled_period = '2026-03'")
+        XCTAssertEqual(try roll(q, "2026-05-20"), 1)
+        XCTAssertEqual(try figures(q), Figures(carry: 50, rolled: "2026-04-01"))
+    }
+
     // MARK: Local midnight
 
     /// A staged limit is the limit from the first of the month where the user is, east and

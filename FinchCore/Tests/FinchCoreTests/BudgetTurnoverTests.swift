@@ -180,6 +180,30 @@ final class BudgetTurnoverTests: XCTestCase {
         XCTAssertEqual(try q.read { try String.fetchOne($0, sql: "SELECT updated_at FROM budgets") }, "2026-01-01")
     }
 
+    /// One walk gives the periods `cycleWindow` gives when it is asked for each in turn, as
+    /// the web asks it: every frequency, on days a month may not have, over several years.
+    func test_thePeriodsOfOneWalk_areThoseOfCycleWindow() {
+        let shift = { (day: String, n: Int) in Selectors.ymd(Selectors.addDays(Selectors.date(day), n)) }
+        for (frequency, days) in [("daily", 1100), ("weekly", 2600), ("biweekly", 2600), ("monthly", 2600), ("quarterly", 3700), ("yearly", 5200)] {
+            for start in ["2023-01-28", "2023-01-29", "2023-01-30", "2023-01-31", "2024-02-29", "2023-11-30"] {
+                let end = shift(start, days)
+                var asked: [CycleWindow] = [], window = Selectors.cycleWindow(frequency, start, start)
+                while window.from <= end {
+                    asked.append(window)
+                    window = Selectors.cycleWindow(frequency, start, shift(window.to, 1))
+                }
+                XCTAssertEqual(Selectors.cycleWindows(frequency, start, after: nil, through: end), asked, "\(frequency) \(start)")
+                // From a marker: a period's name, a day inside one, and a day before the start.
+                for marker in [asked[1].from, shift(start, days / 2), asked[asked.count - 1].from, shift(start, -40)] {
+                    let after = Selectors.cycleWindow(frequency, start, shift(Selectors.cycleWindow(frequency, start, marker).to, 1)).from
+                    XCTAssertEqual(Selectors.cycleWindows(frequency, start, after: marker, through: end),
+                                   asked.filter { $0.from >= after }, "\(frequency) \(start) after \(marker)")
+                }
+                XCTAssertEqual(Selectors.cycleWindows(frequency, start, after: nil, through: shift(start, -1)), [])
+            }
+        }
+    }
+
     // MARK: Local midnight
 
     /// A staged limit is the limit from the first of the month where the user is, east and

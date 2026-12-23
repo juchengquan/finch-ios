@@ -366,7 +366,7 @@ final class SelectorParityTests: XCTestCase {
             let ctx = InsightContext(
                 txns: i.txns, accounts: i.accounts, budgets: [],
                 categories: i.categories.map { CategoryRow(id: $0.id, ledgerId: i.ledgerId, name: $0.name, parentId: nil, kind: "expense") },
-                ledgerId: i.ledgerId, month: i.month, today: i.today)
+                ledgerId: i.ledgerId, month: i.month, today: i.today, budgetToday: i.today)
             let got = Selectors.generateInsights(ctx, fmt: { String(format: "%.2f", $0) })
                 .map { Card(tone: $0.tone.rawValue, title: $0.title, body: $0.body) }
             XCTAssertEqual(got, f.expected, name)

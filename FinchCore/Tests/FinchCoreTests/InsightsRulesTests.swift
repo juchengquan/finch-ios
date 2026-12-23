@@ -5,13 +5,14 @@ import GRDB
 final class InsightsRulesTests: XCTestCase {
     private let fmt: (Double) -> String = { String(format: "$%.0f", $0) }
 
-    private func ctx(_ q: DatabaseQueue, month: String = "2026-05", today: String = "2026-05-31") throws -> InsightContext {
+    private func ctx(_ q: DatabaseQueue, month: String = "2026-05", today: String = "2026-05-31",
+                     budgetToday: String? = nil) throws -> InsightContext {
         InsightContext(
             txns: try Projection.run(dbQueue: q, ledgerId: "l1"),
             accounts: try Projection.accounts(dbQueue: q, ledgerId: "l1"),
             budgets: try Projection.budgets(dbQueue: q, ledgerId: "l1"),
             categories: try Projection.categories(dbQueue: q, ledgerId: "l1"),
-            ledgerId: "l1", month: month, today: today)
+            ledgerId: "l1", month: month, today: today, budgetToday: budgetToday ?? today)
     }
     private func add(_ q: DatabaseQueue, _ amount: Double, _ date: String, pending: Bool = false, cat: String = "c1") throws {
         var a: [String: JSONValue] = ["ledgerId": .string("l1"), "accountId": .string("a1"), "amount": .double(amount),
@@ -49,6 +50,34 @@ final class InsightsRulesTests: XCTestCase {
         try add(q, -150, "2026-05-15")
         let ins = Selectors.generateInsights(try ctx(q), fmt: fmt)
         XCTAssertTrue(ins.contains { $0.title == "Groceries over budget" && $0.tone == .warn })
+    }
+
+    /// 90 of 100 spent on 28 Nov, 50 staged; the period closes on 1 Dec with nothing spent
+    /// since. Read at the newest transaction, November's 90 was over December's 50.
+    func test_over_budget_reads_the_period_in_progress_after_a_turnover() throws {
+        let q = try TestSeed.base()
+        try Apply.apply(dbQueue: q, action: "createBudget", args: Args([
+            "id": .string("b1"), "ledgerId": .string("l1"), "name": .string("Groceries"),
+            "type": .string("expense"), "amount": .double(100), "startDate": .string("2026-11-01")]))
+        try add(q, -90, "2026-11-28")
+        try Apply.apply(dbQueue: q, action: "updateBudget", args: Args(["id": .string("b1"), "patch": .object(["amount": .double(50)])]))
+        try q.write { XCTAssertEqual(try Budgets.rollIfDue($0, today: "2026-12-01"), 1) }
+        let c = try ctx(q, month: "2026-11", today: "2026-11-28", budgetToday: "2026-12-01")
+        XCTAssertEqual(c.budgets.map(\.amount), [50])
+        XCTAssertFalse(titles(Selectors.generateInsights(c, fmt: fmt)).contains("Groceries over budget"))
+    }
+
+    /// The other way round: a row waiting in January made the card read January, and
+    /// say nothing of 120 spent of December's 100.
+    func test_over_budget_is_not_hidden_by_a_later_transaction() throws {
+        let q = try TestSeed.base()
+        try Apply.apply(dbQueue: q, action: "createBudget", args: Args([
+            "id": .string("b1"), "ledgerId": .string("l1"), "name": .string("Groceries"),
+            "type": .string("expense"), "amount": .double(100), "startDate": .string("2026-12-01")]))
+        try add(q, -120, "2026-12-05")
+        try add(q, -10, "2027-01-03", pending: true)
+        let ins = Selectors.generateInsights(try ctx(q, month: "2027-01", today: "2027-01-03", budgetToday: "2026-12-10"), fmt: fmt)
+        XCTAssertEqual(ins.first { $0.title == "Groceries over budget" }?.body, "At $120 of $100 — $20 over.")
     }
 
     func test_spending_trend_up() throws {

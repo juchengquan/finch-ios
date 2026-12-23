@@ -75,6 +75,14 @@ extension FinchStore {
     /// in one place if it is ever revisited.
     public var budgetToday: String { wallToday }
 
+    /// What the Insights highlights are worked out from: the month of the newest
+    /// transaction, but budgets as they stand today, like every other budget surface.
+    var insightContext: InsightContext {
+        InsightContext(txns: txns, accounts: accounts, budgets: budgets, categories: pickableCategories,
+                       ledgerId: activeLedgerId, month: String(today.prefix(7)), today: today,
+                       budgetToday: budgetToday, currency: baseCurrency)
+    }
+
     public var categoryNodes: [CategoryNode] {
         categories.map { CategoryNode(id: $0.id, parentId: $0.parentId) }
     }

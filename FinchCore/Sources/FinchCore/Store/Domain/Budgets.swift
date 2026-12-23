@@ -35,9 +35,14 @@ public enum Budgets {
         /// The first day of the period `day` falls in, which is also the period's name.
         func period(of day: String) -> String { window(day).from }
 
-        private func shifted(_ day: String, _ n: Int) -> String { Selectors.ymd(Selectors.addDays(Selectors.date(day), n)) }
-        private func period(before period: String) -> String { self.period(of: shifted(period, -1)) }
-        func period(after period: String) -> String { self.period(of: shifted(window(period).to, 1)) }
+        private func period(before period: String) -> String {
+            self.period(of: Selectors.ymd(Selectors.addDays(Selectors.date(period), -1)))
+        }
+
+        /// The periods after the one named `marker`, or from the first, up to `last`.
+        func windows(after marker: String?, through last: String) -> [CycleWindow] {
+            Selectors.cycleWindows(frequency, startDate, after: marker, through: last)
+        }
 
         /// The latest period of a running budget to have closed by `today`. Nil while its
         /// first is open, and for a budget that isn't running.
@@ -143,10 +148,9 @@ public enum Budgets {
     /// was `amount`: what is left of a spending budget that carries over, up to its cap;
     /// otherwise `carry`.
     private static func carry(_ db: Database, _ b: Rolling, _ base: String, amount: Double,
-                              after period: String, _ carry: Double) throws -> Double {
+                              after period: CycleWindow, _ carry: Double) throws -> Double {
         guard b.rollover == 1, b.type == "expense" else { return carry }
-        let window = b.cycle.window(period)
-        let leftover = max(0, amount + carry - (try spent(db, b, base, window.from, window.to)))
+        let leftover = max(0, amount + carry - (try spent(db, b, base, period.from, period.to)))
         return Currencies.roundToMinorUnits(b.rolloverLimit.map { min(leftover, $0) } ?? leftover, for: base)
     }
 
@@ -168,13 +172,11 @@ public enum Budgets {
             guard let target = b.cycle.lastClosedPeriod(today), b.lastRolled.map({ $0 < target }) ?? true else { continue }
             let base = try ledgerBase(db, b.ledgerId)
             var last = b.lastRolled, amount = b.amount, carried = b.carryForward, pending = b.pendingAmount
-            while last.map({ $0 < target }) ?? true {
-                let period = last.map(b.cycle.period(after:)) ?? b.cycle.period(of: b.cycle.startDate)
-                if period > target { break }
+            for period in b.cycle.windows(after: last, through: target) {
                 // The period that closes still had the limit from before the staged one.
                 carried = try carry(db, b, base, amount: amount, after: period, carried)
                 if let staged = pending { amount = staged; pending = nil }
-                last = period
+                last = period.from
                 rolled += 1
             }
             if last == b.lastRolled { continue }
@@ -191,10 +193,8 @@ public enum Budgets {
     private static func recalculate(_ db: Database, _ b: Rolling, through lastRolled: String) throws {
         let base = try ledgerBase(db, b.ledgerId)
         var carried = 0.0
-        var period = b.cycle.period(of: b.cycle.startDate)
-        while period <= lastRolled {
+        for period in b.cycle.windows(after: nil, through: lastRolled) {
             carried = try carry(db, b, base, amount: b.amount, after: period, carried)
-            period = b.cycle.period(after: period)
         }
         try db.execute(sql: "UPDATE budgets SET carry_forward = ?, updated_at = datetime('now') WHERE id = ?", arguments: [carried, b.id])
     }

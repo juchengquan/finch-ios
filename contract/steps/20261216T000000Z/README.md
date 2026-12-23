@@ -9,7 +9,7 @@ plus four `db_metadata` columns. The web's ledgers gain what iOS's already have
 `categories.system` CHECKs); an iOS ledger only gains the four columns.
 
 Two halves follow this text:
-`frontend/lib/db/contract-steps/20261216T000000Z.ts` and
+`backend/db/contract-steps/20261216T000000Z.ts` and
 `ios/FinchCore/Sources/FinchCore/Storage/ContractSteps/Step20261216T000000Z.swift`.
 The era harness proves them byte-equal on every era, on both post-frozen states,
 and on `fixture/before.sql` (whose dump after the step is `fixture/after.dump`).

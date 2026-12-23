@@ -42,7 +42,7 @@ bun contract/tools/generate.ts --check   # what CI runs (the `guards` job, ci-lo
 ```
 
 It writes `contract/generated/Schema+Generated.swift` (carried into finch-ios by
-`tools/sync-ios.ts`) and `frontend/lib/db/core/contract.generated.ts`. Each app
+`tools/sync-ios.ts`) and `backend/db/core/contract.generated.ts`. Each app
 tests the hashes in its copy, so a hand edit fails. The generator builds its
 step list from `steps/` and never reads its own output.
 
@@ -52,7 +52,7 @@ the shape `baseline.sql` plus every step gives (the generator checks).
 Both apps create a new ledger from `schema.sql` (the web's `SCHEMA` is it, held
 byte for byte by `contract-ddl-guard.test.ts`). An existing ledger goes through
 its app's frozen list only while it has no `contract_version`, then through the
-contract runner (web `lib/db/core/upgrade.ts`, iOS `Migrations.runAll`).
+contract runner (web `backend/db/core/upgrade.ts`, iOS `Migrations.runAll`).
 
 To run the upgrade on a copy of a real backup and see the row counts before and
 after, the checks and the timing (the original is only read):
@@ -78,7 +78,7 @@ cd frontend && bun scripts/write-contract-fixtures.ts    # web post-frozen copie
 ```
 
 `swift run contract-eras --check` (post-merge CI and `ci-local.sh`) fails when
-a committed iOS post-frozen copy is stale; `bun test lib` fails on everything
+a committed iOS post-frozen copy is stale; `bun run test` fails on everything
 else.
 
 ## After split day

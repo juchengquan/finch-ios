@@ -11,7 +11,7 @@ The version rules a reader applies to a pack (format `"2"`, the manifest's
 optional `schema_version` and `min_reader_version`, and the database's own
 columns winning over them) are in the contract design, §1.1, §1.5 and §1.6.
 
-The export/import container (per `frontend/lib/db/core/pack.ts`).
+The export/import container (per `backend/db/core/pack.ts`).
 A `.finch` pack is a ZIP containing a SQLite DB + attachment files
 + a manifest. Readers accept **format versions 1 and 2** (the layout is the
 same; `"2"` exists to be refused by builds that can't check a ledger's floor,
@@ -71,12 +71,12 @@ The pack is a ZIP file with these entries, in this order:
   never match an item's `id` to an `entry_attachments` row (both use
   it only to name an attachment in an error), so a pack whose ids
   come from file names reads and imports like any other
-  (`frontend/lib/db/kept-copy-pack.test.ts`).
+  (`backend/db/kept-copy-pack.test.ts`).
 
 ### §4.2 — The manifest schema
 
 ```typescript
-// frontend/lib/db/core/pack.ts:33
+// backend/db/core/pack.ts:33
 export interface ManifestAttachment {
   id: string;
   /** Entry path inside the zip; mirrored on disk under dbDir on extract.
@@ -178,7 +178,7 @@ export interface PackManifest {
 ### §4.3 — Build pipeline
 
 ```typescript
-// frontend/lib/db/core/pack.ts:99
+// backend/db/core/pack.ts:99
 export async function buildPack(input: BuildPackInput): Promise<BuiltPack> {
   const zip = new JSZip();
   const dbSha = sha256Hex(input.dbBytes);
@@ -226,7 +226,7 @@ export async function buildPack(input: BuildPackInput): Promise<BuiltPack> {
 
 1. **DB snapshot via `VACUUM INTO`** — the web uses SQLite's
    `VACUUM INTO` to get a clean snapshot of the live DB (per
-   `lib/db/core/server.ts`). GRDB.swift doesn't have a direct
+   `backend/db/core/server.ts`). GRDB.swift doesn't have a direct
    `vacuum(into:)` API; the iOS port uses one of:
    - **(a)** `sqlite3` C API: `sqlite3_exec(db, "VACUUM INTO '/path/to/finch.sqlite3'", ...)`.
    - **(b)** `DatabasePool.writeWithoutTransaction { db in
@@ -277,7 +277,7 @@ export async function buildPack(input: BuildPackInput): Promise<BuiltPack> {
 ### §4.4 — Parse pipeline
 
 ```typescript
-// frontend/lib/db/core/pack.ts:179
+// backend/db/core/pack.ts:179
 export async function parsePack(zipBytes: Uint8Array): Promise<ParsedPack> {
   let zip: JSZip;
   try {
@@ -358,7 +358,7 @@ public struct PackError: Error, Sendable {
 ### §4.5 — Extract pipeline
 
 ```typescript
-// frontend/lib/db/core/pack.ts:256
+// backend/db/core/pack.ts:256
 export async function extractPack(parsed: ParsedPack, destDir: string): Promise<ExtractedPack> {
   await mkdir(destDir, { recursive: true });
 
@@ -427,12 +427,12 @@ export async function extractPack(parsed: ParsedPack, destDir: string): Promise<
   doesn't leave stale files behind).
 - **Atomic swap** — after a successful extract, the iOS port
   swaps the new DB into place (per `IOS_MACOS_PHASE_1_DESIGN.md` §4
-  step 5). The web's `lib/db/core/server.ts` does the same.
+  step 5). The web's `backend/db/core/server.ts` does the same.
 
 ### §4.6 — `detectFileKind` (magic-byte detection)
 
 ```typescript
-// frontend/lib/db/core/pack.ts:310
+// backend/db/core/pack.ts:310
 export function detectFileKind(head: Uint8Array): 'zip' | 'sqlite' | 'unknown' {
   if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) {
     return 'zip';
@@ -478,7 +478,7 @@ public func detectFileKind(head: Data) -> FileKind {
 }
 ```
 
-**Usage**: the import route handler in `app/api/import` and the
+**Usage**: the import route handler in `backend/api/import` and the
 iOS Phase 1.0 import flow both use `detectFileKind` to route raw
 `.db` vs `.finch` pack bodies. The first 4-16 bytes of the file
 are read; the rest of the file is processed accordingly.

@@ -69,6 +69,7 @@ enum LaunchSequence {
 
         store.isHydrating = true
         store.bootstrap()   // re-open the persisted live DB + project the active ledger
+        store.observeDayChange()   // a budget period ends at midnight, app open or not (#24)
 
         #if DEBUG
         // `-routeTo "account:everyday"` drives the SAME path a widget tap, a Spotlight

@@ -227,6 +227,13 @@ equivalent: a **projection, not the source of truth** — `@Published` slices fo
 - **Write side-effects on every `apply`:** Spotlight re-index, notification re-plan,
   widget snapshot + timeline reload, debounced auto-backup, CloudKit outbox. Bulk seeds
   call `FinchCore.Apply.apply` directly to bypass them.
+- **Budget periods close by themselves** (`Budgets.rollIfDue`, the web's `rollBudgetsIfDue`):
+  carry-over and staged limits, at **local** midnight. The app runs it when the ledger opens
+  and after every write (both through `reprojectActiveLedger`), on the return to the
+  foreground and at midnight (`closeBudgetPeriodsIfDue`). Not an `apply`: never counted as
+  the user's change, never synced, and it writes nothing when nothing is due. In a handler
+  that moves spending, read `Budgets.touches` before the write and call
+  `invalidateRollover` **after** it; category moves go through `editCategoriesWithRollover`.
 - **DB:** `Application Support/finch.sqlite3`, one GRDB `DatabaseQueue` (never a
   `DatabasePool`). Every app file (DB, attachments, `Backups/`, sync outbox) lives under
   `FinchStore.dataDirectory`, which **relocates to a temp dir under XCTest** so tests

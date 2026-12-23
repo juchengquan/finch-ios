@@ -186,7 +186,7 @@ enum SaveTransaction {
             // What the entries touch before the rewrite: a card, category or date
             // the edit moves away from leaves its budget's rollover stale otherwise,
             // and a removed card's entry is deleted below without a word.
-            for e in existingIds { try Budgets.invalidateForEntry(db, e) }
+            let touchedBefore = try Budgets.touches(db, existingIds)
             var entryForAccount: [String: String] = [:]
             for e in existingIds {
                 for acct in try String.fetchAll(db, sql:
@@ -277,7 +277,7 @@ enum SaveTransaction {
             // Every money path invalidates the rollover cache, and it must run for
             // EVERY row: skipping one leaves wrong budget numbers with no error and
             // nothing in the audit.
-            for id in writtenIds { try Budgets.invalidateForEntry(db, id) }
+            try Budgets.invalidateRollover(db, touchedBefore + Budgets.touches(db, writtenIds))
 
             return writtenIds.first ?? ""
         }

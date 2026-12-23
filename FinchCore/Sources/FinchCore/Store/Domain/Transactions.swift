@@ -4,7 +4,7 @@ import GRDB
 // Transactions domain handlers — port of lib/db/domain/transactions/mutations.ts.
 // Full posting-engine coverage: add/update/delete, splits, adjust/reconcile,
 // bulk-recategorize, confirm, tags, attachments — all wired to the engine, with
-// budget-rollover invalidation (Budgets.invalidateForEntry) on the money paths.
+// budget-rollover invalidation (Budgets.invalidateRollover) on the money paths.
 // addTransaction and updateTransaction are wrapped in Dedup.wrap so a UNIQUE dedup_hash collision
 // surfaces as a friendly I18nError (web parity: _shared/with-dedup-message.ts).
 public enum Transactions {
@@ -97,7 +97,9 @@ public enum Transactions {
         }
         var ep = Entries.EntryPatch()
         ep.legs = .set(legs)
+        let before = try Budgets.touches(db, [entryId])
         try Entries.rebuildEntry(db, entryId, ep)
+        try Budgets.invalidateRollover(db, before + Budgets.touches(db, [entryId]))
     }
 
     // MARK: reconcileAccount
@@ -229,7 +231,7 @@ public enum Transactions {
         guard let ref = try Entries.resolveEntryRef(db, try args.to(A.self).id) else { return }
         try confirmWithLinkedHalf(db, ref.entryId, at: ISO8601DateFormatter().string(from: Date()))
         // A budget period that closed without this transaction counts it from now on.
-        try Budgets.invalidateForEntry(db, ref.entryId)
+        try Budgets.invalidateForEntries(db, [ref.entryId])
     }
 
     /// Half of a transfer between ledgers confirms with its other half; the merchant
@@ -259,7 +261,7 @@ public enum Transactions {
                        arguments: [confirmedAt, counterpartyId, description, ref.entryId])
         // The other half, and the balances of both.
         try confirmWithLinkedHalf(db, ref.entryId, at: confirmedAt)
-        try Budgets.invalidateForEntry(db, ref.entryId)
+        try Budgets.invalidateForEntries(db, [ref.entryId])
     }
 
 
@@ -406,7 +408,7 @@ public enum Transactions {
                 counterpartyId: counterpartyId, refundedEntryId: refundedEntryId,
                 sourceTemplateId: a.sourceTemplateId, occurrenceDate: a.occurrenceDate,
                 skipRules: a.skipRules ?? false, allowDuplicate: a.allowDuplicate ?? false))
-            try Budgets.invalidateForEntry(db, eid)
+            try Budgets.invalidateForEntries(db, [eid])
             try insertTags(db, entryId: eid, tagIds: a.tagIds)
             return eid
         }
@@ -435,7 +437,7 @@ public enum Transactions {
                 counterpartyId: counterpartyId, refundedEntryId: refundedEntryId,
                 sourceTemplateId: a.sourceTemplateId, occurrenceDate: a.occurrenceDate,
                 skipRules: a.skipRules ?? false, allowDuplicate: a.allowDuplicate ?? false))
-            try Budgets.invalidateForEntry(db, eid)
+            try Budgets.invalidateForEntries(db, [eid])
             try insertTags(db, entryId: eid, tagIds: a.tagIds)
             return eid
         }
@@ -448,7 +450,7 @@ public enum Transactions {
             counterpartyId: counterpartyId, skipRules: a.skipRules ?? false,
             sourceTemplateId: a.sourceTemplateId, occurrenceDate: a.occurrenceDate,
             refundedEntryId: refundedEntryId, allowDuplicate: a.allowDuplicate ?? false))
-        try Budgets.invalidateForEntry(db, eid)
+        try Budgets.invalidateForEntries(db, [eid])
         try insertTags(db, entryId: eid, tagIds: a.tagIds)
         return eid
       }
@@ -507,8 +509,9 @@ public enum Transactions {
         let groupId = try String.fetchOne(db, sql: "SELECT group_id FROM entries WHERE id = ?",
                                           arguments: [ref.entryId])
         defer { try? Self.clearGroupIfAlone(db, groupId) }
-        try Budgets.invalidateForEntry(db, ref.entryId)   // touches read before the cascade delete
+        let touched = try Budgets.touches(db, [ref.entryId])   // read before the cascade delete
         try Entries.deleteEntry(db, ref.entryId)
+        try Budgets.invalidateRollover(db, touched)
         // Attachment on-disk file cleanup is handled app-side (the engine is
         // filesystem-agnostic): FinchStore unlinks files for deleted entries.
     }
@@ -539,12 +542,18 @@ public enum Transactions {
     /// half (`error.interledger.editAsPair`).
     static func updateTransaction(_ db: Database, _ args: Args) throws {
         // Resolved before the edit, which may rebuild the posting the id names.
-        var half: String?
-        if case .string(let id)? = args.values["id"], let ref = try Entries.resolveEntryRef(db, id),
-           try String.fetchOne(db, sql: "SELECT kind FROM entries WHERE id = ?", arguments: [ref.entryId]) == "interledger" {
-            half = ref.entryId
+        var entryId: String?
+        if case .string(let id)? = args.values["id"] { entryId = try Entries.resolveEntryRef(db, id)?.entryId }
+        let half = try entryId.flatMap { id in
+            try String.fetchOne(db, sql: "SELECT kind FROM entries WHERE id = ?", arguments: [id]) == "interledger" ? id : nil
         }
+        // The budgets it counted in before the edit as well as after: moved off a
+        // category, or to another date, it leaves the old budget's carry-over wrong
+        // otherwise.
+        let edited = entryId.map { [$0] } ?? []
+        let before = try Budgets.touches(db, edited)
         try updateEntry(db, args)
+        try Budgets.invalidateRollover(db, before + Budgets.touches(db, edited))
         guard let half, case .object(let patch)? = args.values["patch"], case .string(let status)? = patch["status"] else { return }
         switch Entries.Status(rawValue: status) {
         case .confirmed?:
@@ -566,11 +575,6 @@ public enum Transactions {
         guard case .object(let patch)? = args.values["patch"] else { return }
         guard let ref = try Entries.resolveEntryRef(db, id) else { return }
         let entryId = ref.entryId
-        // The rollover cache, from what the entry touched BEFORE the edit as well as
-        // after (the web's mergeTouches): moved off a category, or to another date,
-        // it leaves the old budget's carried-forward figure wrong otherwise.
-        try Budgets.invalidateForEntry(db, entryId)
-        defer { try? Budgets.invalidateForEntry(db, entryId) }   // …and after, any path
         func strOrNil(_ v: JSONValue?) -> String? { if case .string(let s)? = v { return s }; return nil }
         func has(_ k: String) -> Bool { patch.keys.contains(k) }
 
@@ -808,6 +812,7 @@ public enum Transactions {
         struct A: Decodable { let ids: [String]; let categoryId: String? }
         let a = try args.to(A.self)
         if a.ids.isEmpty { return }
+        var touched: [Budgets.Touched] = []
         for id in a.ids {
             guard let ref = try Entries.resolveEntryRef(db, id) else { continue }
             let entryId = ref.entryId
@@ -830,7 +835,7 @@ public enum Transactions {
                 "SELECT id, account_id, amount, amount_base, exchange_rate, memo, orig_amount, orig_currency, cleared_at FROM postings WHERE entry_id = ? AND account_id IS NOT NULL LIMIT 1",
                 arguments: [entryId]) else { continue }
             // The category it leaves, as well as the one it joins (after the rebuild).
-            try Budgets.invalidateForEntry(db, entryId)
+            touched += try Budgets.touches(db, [entryId])
             let amountBase: Double = acct["amount_base"]
             var ep = Entries.EntryPatch()
             ep.legs = .set([
@@ -841,8 +846,9 @@ public enum Transactions {
                 .category(Entries.CategoryLeg(categoryId: a.categoryId, amountBase: -amountBase)),
             ])
             try Entries.rebuildEntry(db, entryId, ep)
-            try Budgets.invalidateForEntry(db, entryId)
+            touched += try Budgets.touches(db, [entryId])
         }
+        try Budgets.invalidateRollover(db, touched)
     }
 
     // MARK: confirmAllPending

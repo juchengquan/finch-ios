@@ -3,8 +3,9 @@ import GRDB
 @testable import FinchCore
 
 /// What a write does to a budget's stored carry-over (finch#1053): which budgets it
-/// resets for the web to work out again, and which keep what they have. Mirrors the
-/// "What an edit does to the carry-over" half of the web's rollover.test.ts.
+/// resets for the next turnover to work out again, which it works out on the spot, and
+/// which keep what they have. What the turnover then makes of them is
+/// `BudgetTurnoverTests`.
 ///
 /// `Apply` reads the real clock, so "ended" is May 2026 and "running" has no end date.
 final class BudgetCarryOverTests: XCTestCase {
@@ -13,6 +14,8 @@ final class BudgetCarryOverTests: XCTestCase {
     /// Untouched: April 2026 rolled, 40 carried over.
     private let kept = State(start: "2026-04-01", rolled: "2026-04-01", carry: 40)
     private let reset = State(start: "2026-04-01", rolled: nil, carry: 0)
+    /// Worked out on the spot: April's whole 100, as nothing was spent.
+    private let recalculated = State(start: "2026-04-01", rolled: "2026-04-01", carry: 100)
 
     /// l1 with accounts a1 and a2 and categories c1 and c2.
     private func seeded() throws -> DatabaseQueue {
@@ -39,7 +42,7 @@ final class BudgetCarryOverTests: XCTestCase {
         return try XCTUnwrap(try q.read { try String.fetchOne($0, sql: "SELECT id FROM entries ORDER BY rowid DESC LIMIT 1") })
     }
 
-    /// A $100 monthly budget from April, with April rolled by the web.
+    /// A $100 monthly budget from April, with April rolled.
     private func rolledBudget(_ q: DatabaseQueue, accounts: [String] = [], categories: [String] = [], set: String? = nil) throws {
         try apply(q, "createBudget", [
             "id": .string("b"), "ledgerId": .string("l1"), "name": .string("B"), "type": .string("expense"),
@@ -180,7 +183,7 @@ final class BudgetCarryOverTests: XCTestCase {
         try rolledBudget(q)
         var passes = 0
         q.inDatabase { db in
-            db.trace { if "\($0)".contains("FROM budgets WHERE last_rolled_period IS NOT NULL") { passes += 1 } }
+            db.trace { if "\($0)".contains("FROM budgets") { passes += 1 } }
         }
         try apply(q, "confirmAllPending", ["ledgerId": .string("l1")])
         q.inDatabase { $0.trace() }
@@ -209,13 +212,13 @@ final class BudgetCarryOverTests: XCTestCase {
 
     // MARK: 4. Editing the budget
 
-    func test_changingTheFilters_resets() throws {
+    func test_changingTheFilters_recalculates() throws {
         for patch: [String: JSONValue] in [["accountIds": .array([.string("a2")])], ["accountIds": .array([])],
                                            ["categoryIds": .array([.string("c1"), .string("c2")])]] {
             let q = try seeded()
             try rolledBudget(q, accounts: ["a1"], categories: ["c1"])
             try edit(q, patch)
-            XCTAssertEqual(try state(q), reset, "\(patch)")
+            XCTAssertEqual(try state(q), recalculated, "\(patch)")
         }
     }
 
@@ -241,12 +244,12 @@ final class BudgetCarryOverTests: XCTestCase {
         XCTAssertEqual(try state(q), kept)
     }
 
-    func test_budgetThatRunsAgain_isReset() throws {
+    func test_budgetThatRunsAgain_isRecalculated() throws {
         for (set, patch) in [("is_recurring = 0", ["isRecurring": JSONValue.int(1)]), ("end_date = '2026-05-31'", ["endDate": .null])] {
             let q = try seeded()
             try rolledBudget(q, set: set)
             try edit(q, patch)
-            XCTAssertEqual(try state(q), reset, set)
+            XCTAssertEqual(try state(q), recalculated, set)
         }
     }
 

@@ -42,7 +42,7 @@ public enum Scheduled {
 
     private static func postSingle(_ db: Database, ledgerId: String, accountId: String, amount: Double,
                                    description: String, date: String, time: String?, sourceTemplateId: String,
-                                   categoryId: String?, occurrenceDate: String? = nil) throws {
+                                   categoryId: String?, occurrenceDate: String? = nil) throws -> String {
         try Entries.postSimple(db, .init(ledgerId: ledgerId, accountId: accountId, amount: amount, date: date,
             description: description, categoryId: categoryId, kind: amount > 0 ? .income : .expense,
             time: time, sourceTemplateId: sourceTemplateId, occurrenceDate: occurrenceDate))
@@ -119,9 +119,10 @@ public enum Scheduled {
                 return
             }
         }
-        try postSingle(db, ledgerId: ledgerId, accountId: accountId, amount: (type == "income" ? 1 : -1) * amount,
-                       description: desc, date: date, time: postTime, sourceTemplateId: templateId,
-                       categoryId: categoryId, occurrenceDate: occurrenceDate)
+        let entryId = try postSingle(db, ledgerId: ledgerId, accountId: accountId, amount: (type == "income" ? 1 : -1) * amount,
+                                     description: desc, date: date, time: postTime, sourceTemplateId: templateId,
+                                     categoryId: categoryId, occurrenceDate: occurrenceDate)
+        try Budgets.invalidateForEntries(db, [entryId])
     }
 
     /// How many rows a template has booked, pending or confirmed — what an
@@ -199,18 +200,22 @@ public enum Scheduled {
         var run = AutoPostRun(posted: 0, refused: [])
         let ts = ISO8601DateFormatter().string(from: Date())
         let skips = try ScheduledSkips.load(db)
+        var booked: [String] = []
         for r in try Row.fetchAll(db, sql: "SELECT * FROM scheduled_templates WHERE is_active = 1") {
             let templateId: String = r["id"]
             let name = (r["name"] as String?) ?? ""
             var dates: [String] = []
             var posted = 0
+            var confirmed: [String] = []
             var refused: [AutoPostRefusal] = []
             let sp = "md_\(Entries.newId(""))".replacingOccurrences(of: "-", with: "")
             try db.execute(sql: "SAVEPOINT \(sp)")
             do {
                 dates = try dueOccurrences(db, r, today: today, since: since, skips: skips)
                 for date in dates {
-                    if let refusal = try refusedForNoRate({ try postOccurrence(db, r, date: date, explicitTime: explicitTime, timestamp: ts) }) {
+                    if let refusal = try refusedForNoRate({
+                        if let id = try postOccurrence(db, r, date: date, explicitTime: explicitTime, timestamp: ts) { confirmed.append(id) }
+                    }) {
                         refused.append(AutoPostRefusal(templateId: templateId, name: name, occurrence: date, error: refusal))
                     } else {
                         posted += 1
@@ -222,11 +227,16 @@ public enum Scheduled {
                 try? db.execute(sql: "RELEASE \(sp)")
                 let reason = (error as? I18nError) ?? I18nError("error.unknown", [:], "\(error)")
                 posted = 0
+                confirmed = []
                 refused = dates.map { AutoPostRefusal(templateId: templateId, name: name, occurrence: $0, error: reason) }
             }
             run.posted += posted
             run.refused += refused
+            booked += confirmed
         }
+        // What this run booked may fall in a budget period that has closed (finch#1063).
+        // A pending row counts once it is confirmed, which does this itself.
+        try Budgets.invalidateForEntries(db, booked)
         return run
     }
 
@@ -267,9 +277,9 @@ public enum Scheduled {
     /// Post one occurrence of a template row with the status `auto_post` asks for:
     /// 1 books it CONFIRMED (balances move at once), 0 materializes it PENDING for
     /// the user to confirm. Simple entries and transfers alike. Mirrors the web's
-    /// `generateDueScheduled` (#1015).
+    /// `generateDueScheduled` (#1015). Returns the entry's id when it booked it confirmed.
     private static func postOccurrence(_ db: Database, _ r: Row, date: String, explicitTime: String?,
-                                       timestamp ts: String) throws {
+                                       timestamp ts: String) throws -> String? {
         let type: String = r["kind"]
         let amount: Double = r["amount"]
         let ledgerId: String = r["ledger_id"]
@@ -280,14 +290,15 @@ public enum Scheduled {
             _ = try Entries.postTransfer(db, fromAccountId: r["from_account_id"], toAccountId: acctId, fromAmount: abs(amount),
                                          date: date, time: postingTime(r, explicit: explicitTime), note: description.isEmpty ? nil : description,
                                          sourceTemplateId: r["id"], occurrenceDate: date, timestamp: ts, status: status)
-            return
+            return nil   // no budget counts a transfer
         }
         let signed = (type == "income" ? 1.0 : -1.0) * amount
         let cpId = try Entries.resolveCounterpartyIdByName(db, description)
-        _ = try Entries.postSimple(db, .init(ledgerId: ledgerId, accountId: acctId, amount: signed, date: date,
+        let id = try Entries.postSimple(db, .init(ledgerId: ledgerId, accountId: acctId, amount: signed, date: date,
             description: description, categoryId: r["category_id"], kind: type == "income" ? .income : .expense,
             time: postingTime(r, explicit: explicitTime), status: status, counterpartyId: cpId, id: nil,
             sourceTemplateId: r["id"], occurrenceDate: date))
+        return status == .confirmed ? id : nil
     }
 
     /// Run one occurrence's post; the refusal when it was refused for want of an

@@ -21,8 +21,8 @@ import GRDB
 /// - **the group membership of a survivor** — a grid purchase left with one
 ///   member has its `group_id` cleared (`clearGroupIfAlone`);
 /// - **cached figures the delete rewrote**: each touched account's
-///   `updated_at` (its balance is recomputed, not restored) and any budget
-///   rollover the delete invalidated;
+///   `updated_at` (its balance is recomputed, not restored) and every budget's
+///   turnover figures, which the delete may have recounted;
 /// - the **skip the app's delete recorded** (`deleteTransactionSkippingOccurrence`)
 ///   for the scheduled occurrence a row fulfilled — derived from the restored
 ///   rows themselves, so it needs nothing in the capture.
@@ -81,8 +81,7 @@ public enum TransactionUndo {
              WHERE id IN (SELECT account_id FROM postings WHERE entry_id IN \(inList) AND account_id IS NOT NULL) ORDER BY id
             """, args)
         snap.budgets = try rows(db, """
-            SELECT id, last_rolled_period, carry_forward, updated_at FROM budgets
-             WHERE last_rolled_period IS NOT NULL ORDER BY id
+            SELECT id, amount, pending_amount, last_rolled_period, carry_forward, updated_at FROM budgets ORDER BY id
             """, [])
         return snap
     }
@@ -124,11 +123,9 @@ public enum TransactionUndo {
             if case .string(let a)? = r["account_id"] { return a }; return nil
         })
         s.accounts = captured.accounts.filter { if case .string(let id)? = $0["id"] { return touched.contains(id) }; return false }
-        s.budgets = try captured.budgets.filter { b in
-            guard case .string(let id)? = b["id"] else { return false }
-            let now = try rows(db, "SELECT id, last_rolled_period, carry_forward, updated_at FROM budgets WHERE id = ?", [id]).first
-            return now != nil && (now?["last_rolled_period"] != b["last_rolled_period"] || now?["carry_forward"] != b["carry_forward"])
-        }
+        // All of them, also those the delete left alone: a period may close while the offer
+        // is up (`Budgets.rollIfDue`), counted without these transactions.
+        s.budgets = captured.budgets
         return s
     }
 
@@ -179,9 +176,17 @@ public enum TransactionUndo {
                 try Entries.recomputeAccountFromPostings(db, id)
                 try db.execute(sql: "UPDATE accounts SET updated_at = ? WHERE id = ?", arguments: [bind(a["updated_at"]), id])
             }
+            // As they were before the delete. A recount (`Budgets.invalidateRollover`) would
+            // be wrong: it applies today's limit to every closed period, so a budget that was
+            // ever changed would come back with another carry-over than it had. Only the
+            // delete and a period that closed since can have moved these figures, as any other
+            // write ends the offer; the app then closes that period again (`rollIfDue`), now
+            // with these transactions in it. As in the web's `restoreDeleted`.
             for b in snap.budgets {
-                try db.execute(sql: "UPDATE budgets SET last_rolled_period = ?, carry_forward = ?, updated_at = ? WHERE id = ?",
-                               arguments: [bind(b["last_rolled_period"]), bind(b["carry_forward"]), bind(b["updated_at"]), bind(b["id"])])
+                // Only what was captured: a snapshot from an older build has fewer columns.
+                let cols = ["amount", "pending_amount", "last_rolled_period", "carry_forward", "updated_at"].filter { b[$0] != nil }
+                try db.execute(sql: "UPDATE budgets SET \(cols.map { "\($0) = ?" }.joined(separator: ", ")) WHERE id = ?",
+                               arguments: StatementArguments(cols.map { bind(b[$0]) } + [bind(b["id"])]))
             }
             // The app's delete counted a linked row's occurrence as skipped. With the
             // row back the occurrence is posted again, so the skip goes — otherwise a
@@ -282,7 +287,7 @@ public struct DeletedTransactions: Codable, Sendable, Equatable {
     public var groupLinks: [Link] = []
     /// Touched accounts' `id` + `updated_at`.
     public var accounts: [[String: JSONValue]] = []
-    /// Budgets whose rollover cache the delete reset.
+    /// Every budget's turnover figures before the delete.
     public var budgets: [[String: JSONValue]] = []
 
     /// One surviving row's link to restore: `id` is the survivor, `value` what

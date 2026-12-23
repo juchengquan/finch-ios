@@ -38,7 +38,7 @@ struct BudgetSheet: View {
     @State private var kind: Kind
     @State private var amount: String            // expense = limit; income = target
     @State private var frequency: String
-    @State private var startDate: Date
+    @State var startDate: Date                  // not private: the tests read where it opens
     @State private var groupId: String              // "" = none
     @State private var selectedCategories: Set<String>
     @State private var selectedAccounts: Set<String>
@@ -62,13 +62,7 @@ struct BudgetSheet: View {
         _kind = State(initialValue: (budget?.type == "income") ? .income : .expense)
         _amount = State(initialValue: budget.map { DecimalInput.text($0.amount, currency: FinchStore.shared.baseCurrency) } ?? "")
         _frequency = State(initialValue: budget?.frequency ?? "monthly")
-        // Date AND turnover time, in one Date. Seeding from the date alone would
-        // show midnight for a budget that turns over at 09:30 — and then SAVE that,
-        // silently wiping the time the user had set.
-        _startDate = State(initialValue: budget.flatMap {
-            AppDate.isoDateTime.date(from: "\($0.startDate) \($0.startTime ?? "00:00")")
-                ?? AppDate.isoDay.date(from: $0.startDate)
-        } ?? Date())
+        _startDate = State(initialValue: Self.initialStart(of: budget))
         _groupId = State(initialValue: budget?.groupId ?? "")
         _selectedCategories = State(initialValue: Set(budget?.categoryIds ?? []))
         _selectedAccounts = State(initialValue: Set(budget?.accountIds ?? []))
@@ -86,6 +80,39 @@ struct BudgetSheet: View {
             AppDate.isoDateTime.date(from: "\($0) \(budget?.endTime ?? "00:00")")
                 ?? AppDate.isoDay.date(from: $0)
         } ?? Date())
+    }
+
+    // MARK: the cycle
+
+    /// Where the Start picker opens: date AND turnover time, in one Date.
+    ///
+    /// For a budget that has a time, that time: seeding from the date alone would show
+    /// midnight for one that turns over at 09:30, and then SAVE that, silently wiping the
+    /// time the user had set. A new budget opens at midnight today, so its periods turn
+    /// over at the end of the day unless the user picks a time. It opened at the current
+    /// time, which became the turnover time of every budget nobody had picked one for (#24).
+    static func initialStart(of budget: BudgetRow?, now: Date = Date()) -> Date {
+        budget.flatMap {
+            AppDate.isoDateTime.date(from: "\($0.startDate) \($0.startTime ?? "00:00")")
+                ?? AppDate.isoDay.date(from: $0.startDate)
+        } ?? Calendar.current.startOfDay(for: now)
+    }
+
+    /// What the cycle rows save, for a new budget and for a cycle change alike.
+    static func cycleFields(frequency: String, start: Date) -> [String: JSONValue] {
+        // The time goes alongside the date: midnight is a cycle of whole days, any other
+        // value moves the cycle's turnover to that time of day.
+        ["frequency": .string(frequency), "startDate": .string(AppDate.isoDay.string(from: start)),
+         "startTime": .string(AppDate.isoTime.string(from: start))]
+    }
+
+    /// Whether these rows change the budget's cycle. The time counts: it only rides on the
+    /// cycle patch, so a time-only edit would otherwise be dropped. A budget with no time
+    /// compares against midnight, which is what it means.
+    static func changesCycle(of budget: BudgetRow, frequency: String, start: Date) -> Bool {
+        cycleFields(frequency: frequency, start: start) != [
+            "frequency": .string(budget.frequency), "startDate": .string(budget.startDate),
+            "startTime": .string(budget.startTime ?? "00:00")]
     }
 
     private var categories: [CategoryRow] {
@@ -254,8 +281,8 @@ struct BudgetSheet: View {
                 }
                 .labelsHidden()
             }
-            // Date AND time: the time is when the cycle turns over. Left at midnight
-            // it behaves exactly as every budget did before.
+            // Date AND time: the time is when the cycle turns over. A new budget starts at
+            // midnight, which is a cycle of whole days.
             FieldRow(glyph: .date, title: "Start date", showsDefaultTrailing: false) {
                 DatePicker("Start date", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
                     .labelsHidden()
@@ -384,10 +411,7 @@ struct BudgetSheet: View {
     private func saveExpense(limit: Double) {
         let categoryIds: JSONValue = .array(selectedCategories.sorted().map { .string($0) })
         let accountIds: JSONValue = .array(selectedAccounts.sorted().map { .string($0) })
-        let startDateStr = AppDate.isoDay.string(from: startDate)
-        // Sent alongside the date: nil-equivalent (midnight) keeps the old behaviour,
-        // any other value moves the cycle's turnover to that time of day.
-        let startTimeStr = AppDate.isoTime.string(from: startDate)
+        let cycle = Self.cycleFields(frequency: frequency, start: startDate)
 
         // Cap is optional and validated only when rollover is on and it's non-empty.
         let capValue: JSONValue
@@ -404,11 +428,7 @@ struct BudgetSheet: View {
             // staged pending amount + accumulated rollover. Descriptive/scope
             // fields always go through updateBudget. (Combined "Change cycle" into
             // Edit; the web keeps these as two separate actions.)
-            // The time counts as a cycle change: it only rides on the cycle patch,
-            // so a time-only edit would otherwise be dropped. A budget with no time
-            // compares against midnight, which is what it means.
-            let cycleChanged = frequency != budget.frequency || startDateStr != budget.startDate
-                || startTimeStr != (budget.startTime ?? "00:00")
+            let cycleChanged = Self.changesCycle(of: budget, frequency: frequency, start: startDate)
             var patch: [String: JSONValue] = [
                 "name": .string(name), "type": .string("expense"),
                 "categoryIds": categoryIds, "accountIds": accountIds,
@@ -424,20 +444,15 @@ struct BudgetSheet: View {
                 try store.apply(.updateBudget, Args(["id": .string(budget.id),
                                                      "patch": .object(patch.merging(detailPatch) { a, _ in a })]))
                 if cycleChanged {
-                    try store.apply(.updateBudgetCycle, Args(["id": .string(budget.id), "patch": .object([
-                        "frequency": .string(frequency),
-                        "startDate": .string(startDateStr), "startTime": .string(startTimeStr),
-                        "amount": .double(limit),
-                    ])]))
+                    try store.apply(.updateBudgetCycle, Args(["id": .string(budget.id), "patch": .object(cycle.merging(["amount": .double(limit)]) { a, _ in a })]))
                 }
                 dismiss()
             } catch { errorMessage = i18nMessage(error) }
         } else {
             var args: [String: JSONValue] = [
                 "ledgerId": .string(store.activeLedgerId), "name": .string(name),
-                "type": .string("expense"), "amount": .double(limit), "frequency": .string(frequency),
-                "startDate": .string(startDateStr), "startTime": .string(startTimeStr), "rollover": .bool(rollover),
-            ]
+                "type": .string("expense"), "amount": .double(limit), "rollover": .bool(rollover),
+            ].merging(cycle) { a, _ in a }
             if !groupId.isEmpty { args["groupId"] = .string(groupId) }
             if !selectedCategories.isEmpty { args["categoryIds"] = categoryIds }
             if !selectedAccounts.isEmpty { args["accountIds"] = accountIds }

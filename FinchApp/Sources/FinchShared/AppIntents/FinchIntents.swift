@@ -114,6 +114,8 @@ public struct CreateBudgetIntent: AppIntent {
         var args: [String: JSONValue] = [
             "ledgerId": .string(store.activeLedgerId), "name": .string(name),
             "type": .string("expense"), "amount": .double(abs(amount)), "frequency": .string("monthly"),
+            // Today here, as in the budget sheet: left out, the engine takes the UTC day.
+            "startDate": .string(Budgets.localToday()),
         ]
         if let c = category?.id { args["categoryIds"] = .array([.string(c)]) }
         do { try store.apply(.createBudget, Args(args)) }

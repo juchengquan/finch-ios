@@ -39,7 +39,7 @@ struct AccountSheet: View {
     @State private var currency: String
     @State private var groupId: String          // "" = none
     @State private var openingBalance = ""
-    @State private var color: AccountColorChoice
+    @State private(set) var color: AccountColorChoice   // read by AccountColorTests
     @State private var includeInNetWorth: Bool
     @State private var errorMessage: String?
 
@@ -288,6 +288,30 @@ struct AccountSheet: View {
                 "creditLimit": DecimalInput.parse(creditLimit).map { .double($0) } ?? .null]
     }
 
+    /// Trimmed text, or null when empty.
+    private static func textValue(_ text: String) -> JSONValue {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? .null : .string(s)
+    }
+
+    /// Everything an edit saves except the opening balance, which has its own action.
+    /// `save()` passes the sheet's own `color`; a test passes one with a swatch pressed.
+    func editPatch(name: String, color: AccountColorChoice) -> [String: JSONValue] {
+        var patch: [String: JSONValue] = [
+            "name": .string(name), "type": .string(type),
+            "includeInNetWorth": .int(includeInNetWorth ? 1 : 0),
+            "groupId": groupId.isEmpty ? .null : .string(groupId),
+            "icon": Self.textValue(icon),
+            "notes": Self.textValue(notes),
+            "institution": Self.textValue(institution),
+            "accountLast4": Self.textValue(last4),
+        ]
+        patch.merge(Self.cardPatch(isCard: type == "credit_card", creditLimit: creditLimit,
+                                   statementDay: statementDay, dueDay: dueDay)) { $1 }
+        patch.merge(color.patch) { $1 }
+        return patch
+    }
+
     private func save() {
         errorMessage = nil
         let trimmed = name.trimmingCharacters(in: .whitespaces)
@@ -303,24 +327,9 @@ struct AccountSheet: View {
         // the type changes — switching type by mistake would silently discard a
         // limit and two days you would then have to look up again.
         let isCard = type == "credit_card"
-        let textValue: (String) -> JSONValue = { t in
-            let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
-            return s.isEmpty ? .null : .string(s)
-        }
 
         if let account {
-            var patch: [String: JSONValue] = [
-                "name": .string(trimmed), "type": .string(type),
-                "includeInNetWorth": .int(includeInNetWorth ? 1 : 0),
-                "groupId": groupId.isEmpty ? .null : .string(groupId),
-                "icon": textValue(icon),
-                "notes": textValue(notes),
-                "institution": textValue(institution),
-                "accountLast4": textValue(last4),
-            ]
-            patch.merge(Self.cardPatch(isCard: isCard, creditLimit: creditLimit,
-                                       statementDay: statementDay, dueDay: dueDay)) { $1 }
-            patch.merge(color.patch) { $1 }
+            let patch = editPatch(name: trimmed, color: color)
             do {
                 try store.apply(.updateAccount, Args(["id": .string(account.id), "patch": .object(patch)]))
                 // Opening balance rides along only when the amount OR the date
@@ -345,7 +354,7 @@ struct AccountSheet: View {
             if let hex = color.selected { args["color"] = .string(hex) }
             for (key, value) in ["icon": icon, "notes": notes,
                                  "institution": institution, "accountLast4": last4] {
-                if case .string(let v) = textValue(value) { args[key] = .string(v) }
+                if case .string(let v) = Self.textValue(value) { args[key] = .string(v) }
             }
             if isCard {
                 if statementDay != 0 { args["statementDay"] = .int(statementDay) }

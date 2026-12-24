@@ -25,48 +25,49 @@ final class AccountColorTests: XCTestCase {
         try XCTUnwrap(store.accounts.first { $0.id == id })
     }
 
-    /// Save as the sheet does: a new name, plus whatever the swatches say.
-    private func rename(_ store: FinchStore, _ id: String, _ choice: AccountColorChoice) throws {
-        var patch: [String: JSONValue] = ["name": .string("Wallet")]
-        patch.merge(choice.patch) { $1 }
+    /// Open the sheet on the account, press `swatches`, and save a new name through the
+    /// patch the sheet itself builds. Returns that patch.
+    @discardableResult
+    private func rename(_ store: FinchStore, _ id: String, pressing swatches: [String] = []) throws -> [String: JSONValue] {
+        let sheet = AccountSheet(account: try account(store, id))
+        var choice = sheet.color
+        for hex in swatches { choice.tap(hex) }
+        let patch = sheet.editPatch(name: "Wallet", color: choice)
         try store.apply(.updateAccount, Args(["id": .string(id), "patch": .object(patch)]))
+        return patch
     }
 
-    func test_renamingAnAccountKeepsItsColour() async throws {
+    func test_theSheetShowsTheStoredColourAsSelected() async throws {
         let (store, id) = try await storeWithAccount(color: blue)
-        let choice = AccountColorChoice(stored: try account(store, id).color)
-        XCTAssertEqual(choice.selected, blue, "the sheet shows the stored colour as selected")
+        XCTAssertEqual(AccountSheet(account: try account(store, id)).color.selected, blue)
+        XCTAssertNil(AccountSheet().color.selected, "a new account starts with none")
+    }
 
-        try rename(store, id, choice)
-
+    func test_renamingAnAccountSendsNoColourAndKeepsIt() async throws {
+        let (store, id) = try await storeWithAccount(color: blue)
+        let patch = try rename(store, id)
+        XCTAssertFalse(patch.keys.contains("color"))
         XCTAssertEqual(try account(store, id).name, "Wallet")
         XCTAssertEqual(try account(store, id).color, blue)
     }
 
     func test_pressingTheSelectedSwatchClearsTheColour() async throws {
         let (store, id) = try await storeWithAccount(color: blue)
-        var choice = AccountColorChoice(stored: try account(store, id).color)
-        choice.tap(blue)
-
-        try rename(store, id, choice)
-
+        let patch = try rename(store, id, pressing: [blue])
+        XCTAssertEqual(patch["color"], .null)
         XCTAssertNil(try account(store, id).color)
     }
 
     func test_pressingAnotherSwatchChangesTheColour() async throws {
         let (store, id) = try await storeWithAccount(color: blue)
-        var choice = AccountColorChoice(stored: try account(store, id).color)
-        choice.tap(green)
-
-        try rename(store, id, choice)
-
+        try rename(store, id, pressing: [green])
         XCTAssertEqual(try account(store, id).color, green)
     }
 
-    /// A colour with no swatch of its own (set on the web) is left alone too.
+    /// A colour with no swatch of its own is left alone too.
     func test_aColourOutsideThePaletteIsKept() async throws {
         let (store, id) = try await storeWithAccount(color: "#123456")
-        try rename(store, id, AccountColorChoice(stored: try account(store, id).color))
+        try rename(store, id)
         XCTAssertEqual(try account(store, id).color, "#123456")
     }
 }

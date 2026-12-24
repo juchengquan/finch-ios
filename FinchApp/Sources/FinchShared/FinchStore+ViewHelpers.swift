@@ -770,6 +770,7 @@ public struct DatabaseInfo: Equatable, Sendable {
 public struct InterledgerPartner: Equatable, Sendable {
     public let entryId: String
     public let ledgerName: String
+    public let accountId: String
     public let accountName: String
     /// Signed, in the partner account's own currency.
     public let amount: Double
@@ -791,7 +792,7 @@ public extension FinchStore {
                     "SELECT interledger_link_id FROM entries WHERE id = ?", arguments: [ref.entryId])
             else { return nil }
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT e.id AS entry_id, l.name AS ledger_name, a.name AS account_name,
+                SELECT e.id AS entry_id, l.name AS ledger_name, a.id AS account_id, a.name AS account_name,
                        p.amount AS amount, p.currency AS currency
                   FROM entries e
                   JOIN ledgers l ON l.id = e.ledger_id
@@ -801,6 +802,7 @@ public extension FinchStore {
                  LIMIT 1
                 """, arguments: [link, ref.entryId]) else { return nil }
             return InterledgerPartner(entryId: row["entry_id"], ledgerName: row["ledger_name"],
+                                      accountId: row["account_id"],
                                       accountName: row["account_name"], amount: row["amount"],
                                       currency: row["currency"])
         }

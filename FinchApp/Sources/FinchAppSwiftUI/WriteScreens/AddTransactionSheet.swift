@@ -132,11 +132,52 @@ struct AddTransactionSheet: View {
     static func prefillKind(_ p: Tx) -> Kind {
         switch p.kind {
         case "income":     return .income
-        case "transfer":   return .transfer
+        case "transfer", "interledger": return .transfer
         case "refund":     return .refund
         case "adjustment": return .adjust
         default:           return .expense
         }
+    }
+
+    /// What a duplicate of a transfer to another ledger starts with.
+    struct InterledgerPrefill: Equatable {
+        var from: String
+        var to = ""
+        /// Empty when the one amount says it all: same currency, same figure.
+        var received = ""
+        /// Same currency but a different amount arrived (a fee, say), so the sheet
+        /// must show both or the copy would silently record the sent one twice.
+        var separateReceived = false
+    }
+
+    /// The other half is in a ledger the store does not project, so it comes from
+    /// `interledgerPartner`. To stays empty when that account can't be picked
+    /// (archived, or no other half).
+    static func interledgerPrefill(_ p: Tx, store: FinchStore) -> InterledgerPrefill {
+        guard let partner = store.interledgerPartner(of: p.id),
+              foreignAccounts(store).contains(where: { $0.id == partner.accountId })
+        else { return InterledgerPrefill(from: p.account) }
+        let currency = store.accounts.first { $0.id == p.account }?.currency ?? p.currency
+        let received = DecimalInput.text(abs(partner.amount), currency: partner.currency)
+        let sameCurrency = currency == partner.currency
+        let sameAmount = received == DecimalInput.text(abs(p.nativeAmount ?? p.amount), currency: partner.currency)
+        return InterledgerPrefill(from: p.account, to: partner.accountId,
+                                  received: sameCurrency && sameAmount ? "" : received,
+                                  separateReceived: sameCurrency && !sameAmount)
+    }
+
+    /// Whether the sheet shows, and saves, a received amount of its own. Inside one
+    /// ledger and one currency the two sides are always the same figure.
+    static func asksReceived(crossCurrency: Bool, separate: Bool, crossLedger: Bool) -> Bool {
+        crossCurrency || (separate && crossLedger)
+    }
+
+    /// What arrives: the typed received amount where the sheet asks for one (nil if it
+    /// isn't above 0), else the amount sent.
+    static func receivedAmount(sent: Double, typed: String, asked: Bool) -> Double? {
+        guard asked else { return sent }
+        guard let typed = DecimalInput.parse(typed), typed > 0 else { return nil }
+        return typed
     }
 
     /// The sourceTemplateId/occurrenceDate link args for a scheduled-occurrence
@@ -227,9 +268,13 @@ struct AddTransactionSheet: View {
     /// Accounts in OTHER books, with the ledger they belong to. The store projects
     /// only the active ledger, so this is the one place the app deliberately reads
     /// outside it — and only to populate a transfer's To picker.
-    private var foreignLedgers: [Ledger] { store.ledgers.filter { $0.id != store.activeLedgerId } }
-    private var foreignAccounts: [AccountRow] {
-        foreignLedgers.flatMap { store.accounts(forLedger: $0.id) }
+    private var foreignLedgers: [Ledger] { Self.foreignLedgers(store) }
+    private var foreignAccounts: [AccountRow] { Self.foreignAccounts(store) }
+    private static func foreignLedgers(_ store: FinchStore) -> [Ledger] {
+        store.ledgers.filter { $0.id != store.activeLedgerId }
+    }
+    private static func foreignAccounts(_ store: FinchStore) -> [AccountRow] {
+        foreignLedgers(store).flatMap { store.accounts(forLedger: $0.id) }
     }
     private func ledgerName(of accountId: String) -> String? {
         guard let a = foreignAccounts.first(where: { $0.id == accountId }) else { return nil }
@@ -240,6 +285,8 @@ struct AddTransactionSheet: View {
     /// bank's real figure it is yours, and no later rate refresh or amount edit
     /// takes it back (D5: prefilled, always editable).
     @State private var suggestedReceived = ""
+    /// Set by a duplicate whose two amounts differ in one currency; see `InterledgerPrefill`.
+    @State private var separateReceived = false
 
     /// Fill the received amount from finch's stored rates. Nothing can verify
     /// either number across two books, so this is a convenience, not a source of
@@ -277,6 +324,9 @@ struct AddTransactionSheet: View {
     }
     private var transferIsCrossCurrency: Bool {
         kind == .transfer && currency(of: fromAccountId) != currency(of: toAccountId)
+    }
+    private var asksReceived: Bool {
+        Self.asksReceived(crossCurrency: transferIsCrossCurrency, separate: separateReceived, crossLedger: isCrossLedger)
     }
 
     /// The two splits (category, account) are mutually exclusive: the engine
@@ -571,7 +621,8 @@ struct AddTransactionSheet: View {
                 .onChange(of: amount) { _, _ in refreshReceivedSuggestion() }
             // Same currency → one amount row; cross-currency → From + To, the To
             // row being the independent received amount in the destination's money.
-            if transferIsCrossCurrency {
+            // A duplicate whose amounts differed shows both too (`asksReceived`).
+            if asksReceived {
                 transferAmountRow("From amount", text: $amount, currency: currency(of: fromAccountId))
                 transferAmountRow("To amount", text: $received, currency: currency(of: toAccountId))
             } else {
@@ -671,7 +722,13 @@ struct AddTransactionSheet: View {
                 // either row can be the one swiped. Pair them by transferGroupId and
                 // let the SIGN decide direction (from = the negative leg) — the same
                 // rule EditTransactionSheet uses.
-                if let gid = p.transferGroupId {
+                if p.kind == "interledger" {
+                    let seed = Self.interledgerPrefill(p, store: store)
+                    fromAccountId = seed.from
+                    toAccountId = seed.to
+                    received = seed.received
+                    separateReceived = seed.separateReceived
+                } else if let gid = p.transferGroupId {
                     let legs = store.txns.filter { $0.transferGroupId == gid }
                     let from = legs.first { ($0.nativeAmount ?? $0.amount) < 0 }
                     let to = legs.first { ($0.nativeAmount ?? $0.amount) > 0 }
@@ -806,12 +863,8 @@ struct AddTransactionSheet: View {
         do {
             if kind == .transfer {
                 guard fromAccountId != toAccountId else { errorMessage = String(localized: "Pick two different accounts."); return }
-                var receivedAmount = abs(value)
-                if transferIsCrossCurrency {
-                    guard let recv = DecimalInput.parse(received), recv > 0 else {
-                        errorMessage = String(localized: "Enter the received amount."); return
-                    }
-                    receivedAmount = recv
+                guard let receivedAmount = Self.receivedAmount(sent: abs(value), typed: received, asked: asksReceived) else {
+                    errorMessage = String(localized: "Enter the received amount."); return
                 }
                 // Another book ⇒ a PAIR of entries, one per ledger, each balanced
                 // in its own base currency. A single entry cannot span two ledgers

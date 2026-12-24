@@ -18,6 +18,7 @@ final class PrefillKindTests: XCTestCase {
         XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "expense")),    .expense)
         XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "income")),     .income)
         XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "transfer")),   .transfer)
+        XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "interledger")), .transfer)
         XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "refund")),     .refund)
         XCTAssertEqual(AddTransactionSheet.prefillKind(tx(kind: "adjustment")), .adjust)
     }

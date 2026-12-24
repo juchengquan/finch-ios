@@ -69,7 +69,7 @@ extension Projection {
                        g.name AS groupName, a.sort_order AS sortOrder,
                        a.include_in_net_worth AS inw, a.is_active AS isActive,
                        a.last_reconciled_at AS lastReconciledAt, a.last_reconciled_balance AS lastReconciledBalance,
-                       a.icon, a.notes, a.statement_day AS statementDay,
+                       a.color, a.icon, a.notes, a.statement_day AS statementDay,
                        a.due_day AS dueDay, a.credit_limit AS creditLimit,
                        a.institution, a.account_last4 AS accountLast4,
                        (SELECT p.amount_base FROM postings p
@@ -90,7 +90,7 @@ extension Projection {
                     currency: r["currency"], includeInNetWorth: r["inw"],
                     isActive: (r["isActive"] as Int? ?? 0) != 0, name: r["name"],
                     type: r["type"], groupId: r["groupId"], groupName: r["groupName"],
-                    sortOrder: r["sortOrder"],
+                    sortOrder: r["sortOrder"], color: r["color"],
                     icon: r["icon"], notes: r["notes"],
                     statementDay: r["statementDay"], dueDay: r["dueDay"], creditLimit: r["creditLimit"],
                     institution: r["institution"], accountLast4: r["accountLast4"],

@@ -1,6 +1,28 @@
 import SwiftUI
 import FinchCore
 
+/// The colour swatches' state. Holds the account's stored colour beside the
+/// selected one, so a save that never touched the swatches sends no colour:
+/// the sheet used to start empty and send null, wiping it (#20).
+struct AccountColorChoice {
+    private let stored: String?
+    private(set) var selected: String?       // nil = none
+
+    init(stored: String?) {
+        self.stored = stored
+        selected = stored
+    }
+
+    /// Pressing the selected swatch clears it.
+    mutating func tap(_ hex: String) { selected = selected == hex ? nil : hex }
+
+    /// The colour part of an edit: absent when unchanged, null to clear.
+    var patch: [String: JSONValue] {
+        if selected == stored { return [:] }
+        return ["color": selected.map { JSONValue.string($0) } ?? .null]
+    }
+}
+
 /// Add or edit an account. `nil` account = add (`createAccount`); otherwise edit
 /// (`updateAccount`). Currency is **add-only** (the engine intentionally doesn't
 /// patch it); opening balance is editable — changes go through the native-first
@@ -17,7 +39,7 @@ struct AccountSheet: View {
     @State private var currency: String
     @State private var groupId: String          // "" = none
     @State private var openingBalance = ""
-    @State private var colorHex = ""             // "" = none
+    @State private(set) var color: AccountColorChoice   // read by AccountColorTests
     @State private var includeInNetWorth: Bool
     @State private var errorMessage: String?
 
@@ -58,6 +80,7 @@ struct AccountSheet: View {
         if let ob = account?.openingBalance, ob != 0 {
             _openingBalance = State(initialValue: DecimalInput.text(ob, currency: account?.currency ?? defaultCurrency))
         }
+        _color = State(initialValue: AccountColorChoice(stored: account?.color))
         _icon = State(initialValue: account?.icon ?? "")
         _notes = State(initialValue: account?.notes ?? "")
         _institution = State(initialValue: account?.institution ?? "")
@@ -180,8 +203,8 @@ struct AccountSheet: View {
                 HStack(spacing: 14) {
                     ForEach(Self.palette, id: \.hex) { swatch in
                         Circle().fill(swatch.color).frame(width: 26, height: 26)
-                            .overlay(Circle().stroke(Color.primary, lineWidth: colorHex == swatch.hex ? 2.5 : 0))
-                            .onTapGesture { colorHex = (colorHex == swatch.hex ? "" : swatch.hex) }
+                            .overlay(Circle().stroke(Color.primary, lineWidth: color.selected == swatch.hex ? 2.5 : 0))
+                            .onTapGesture { color.tap(swatch.hex) }
                             .accessibilityLabel("Color \(swatch.hex)")
                     }
                 }
@@ -265,6 +288,30 @@ struct AccountSheet: View {
                 "creditLimit": DecimalInput.parse(creditLimit).map { .double($0) } ?? .null]
     }
 
+    /// Trimmed text, or null when empty.
+    private static func textValue(_ text: String) -> JSONValue {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? .null : .string(s)
+    }
+
+    /// Everything an edit saves except the opening balance, which has its own action.
+    /// `save()` passes the sheet's own `color`; a test passes one with a swatch pressed.
+    func editPatch(name: String, color: AccountColorChoice) -> [String: JSONValue] {
+        var patch: [String: JSONValue] = [
+            "name": .string(name), "type": .string(type),
+            "includeInNetWorth": .int(includeInNetWorth ? 1 : 0),
+            "groupId": groupId.isEmpty ? .null : .string(groupId),
+            "icon": Self.textValue(icon),
+            "notes": Self.textValue(notes),
+            "institution": Self.textValue(institution),
+            "accountLast4": Self.textValue(last4),
+        ]
+        patch.merge(Self.cardPatch(isCard: type == "credit_card", creditLimit: creditLimit,
+                                   statementDay: statementDay, dueDay: dueDay)) { $1 }
+        patch.merge(color.patch) { $1 }
+        return patch
+    }
+
     private func save() {
         errorMessage = nil
         let trimmed = name.trimmingCharacters(in: .whitespaces)
@@ -280,26 +327,9 @@ struct AccountSheet: View {
         // the type changes — switching type by mistake would silently discard a
         // limit and two days you would then have to look up again.
         let isCard = type == "credit_card"
-        let textValue: (String) -> JSONValue = { t in
-            let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
-            return s.isEmpty ? .null : .string(s)
-        }
 
         if let account {
-            var patch: [String: JSONValue] = [
-                "name": .string(trimmed), "type": .string(type),
-                "includeInNetWorth": .int(includeInNetWorth ? 1 : 0),
-                "groupId": groupId.isEmpty ? .null : .string(groupId),
-                "icon": textValue(icon),
-                "notes": textValue(notes),
-                "institution": textValue(institution),
-                "accountLast4": textValue(last4),
-            ]
-            patch.merge(Self.cardPatch(isCard: isCard, creditLimit: creditLimit,
-                                       statementDay: statementDay, dueDay: dueDay)) { $1 }
-            // Colour clears on explicit null, like every other optional here —
-            // without this, deselecting a swatch could never be saved.
-            patch["color"] = colorHex.isEmpty ? .null : .string(colorHex)
+            let patch = editPatch(name: trimmed, color: color)
             do {
                 try store.apply(.updateAccount, Args(["id": .string(account.id), "patch": .object(patch)]))
                 // Opening balance rides along only when the amount OR the date
@@ -321,10 +351,10 @@ struct AccountSheet: View {
                 "type": .string(type), "currency": .string(currency),
             ]
             if !groupId.isEmpty { args["groupId"] = .string(groupId) }
-            if !colorHex.isEmpty { args["color"] = .string(colorHex) }
+            if let hex = color.selected { args["color"] = .string(hex) }
             for (key, value) in ["icon": icon, "notes": notes,
                                  "institution": institution, "accountLast4": last4] {
-                if case .string(let v) = textValue(value) { args[key] = .string(v) }
+                if case .string(let v) = Self.textValue(value) { args[key] = .string(v) }
             }
             if isCard {
                 if statementDay != 0 { args["statementDay"] = .int(statementDay) }

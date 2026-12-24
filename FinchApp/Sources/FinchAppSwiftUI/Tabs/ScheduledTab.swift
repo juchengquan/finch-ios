@@ -158,7 +158,7 @@ struct ScheduledTab: View {
                                 // the invisible toggle row.
                                 if filteredScheduled.isEmpty && filteredDetected.isEmpty && !searchActive {
                                     Section {
-                                        Text("Tap + or a calendar day to add a recurring transaction.")
+                                        Text("Tap + to add a recurring transaction.")
                                             .foregroundStyle(.secondary)
                                     }
                                 }

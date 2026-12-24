@@ -9315,22 +9315,22 @@
         }
       }
     },
-    "Tap + or a calendar day to add a recurring transaction.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点按 + 或日历中的日期以添加定期交易。"
-          }
-        }
-      }
-    },
     "Tap + to add a recurring transaction or installment plan.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "点击 + 添加周期性交易或分期计划。"
+          }
+        }
+      }
+    },
+    "Tap + to add a recurring transaction.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按 + 添加周期性交易。"
           }
         }
       }

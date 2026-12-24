@@ -282,7 +282,7 @@ final class ScheduledListVC: UIViewController {
 
             case Self.emptyID:
                 var cfg = cell.defaultContentConfiguration()
-                cfg.text = String(localized: "Tap + or a calendar day to add a recurring transaction.")
+                cfg.text = String(localized: "Tap + to add a recurring transaction.")
                 cfg.textProperties.color = .secondaryLabel
                 cell.contentConfiguration = cfg
 

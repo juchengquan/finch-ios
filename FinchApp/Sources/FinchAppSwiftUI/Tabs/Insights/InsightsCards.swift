@@ -473,7 +473,7 @@ struct WeeklyDigestCard: View {
     @EnvironmentObject private var store: FinchStore
     var body: some View {
         Card(title: String(localized: "Last week")) {
-            if let d = Selectors.weeklyDigest(store.txns, store.activeLedgerId, store.today) {
+            if let d = Self.digest(store) {
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Spent", value: store.displayMoneyBase(d.spent))
                     LabeledContent("Income", value: store.displayMoneyBase(d.income))
@@ -487,6 +487,13 @@ struct WeeklyDigestCard: View {
                 Text("No activity last week").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The week before the REAL today, like the weekly notification. Counted from the
+    /// newest row instead, a Monday with nothing entered yet showed the week before last,
+    /// and a future-dated payment moved "Last week" into the future.
+    static func digest(_ store: FinchStore) -> WeeklyDigest? {
+        Selectors.weeklyDigest(store.txns, store.activeLedgerId, store.wallToday)
     }
 
     /// `vsAvgPct` is a FRACTION (0.25 = 25%), as the web's is. Printed as it came,

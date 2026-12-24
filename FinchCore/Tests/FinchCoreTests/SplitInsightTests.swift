@@ -32,6 +32,18 @@ final class SplitInsightTests: XCTestCase {
         XCTAssertEqual(digest.biggestExpense?.amount ?? 0, 200, accuracy: 0.001, "at its true size")
     }
 
+    /// The comparison is a FRACTION, which the Insights card turns into a percentage
+    /// (#21). No parity fixture has the four weeks of history it needs.
+    func test_weeklyDigest_comparesWithTheAverageAsAFraction() throws {
+        let history = ["2026-04-14", "2026-04-21", "2026-04-28", "2026-05-05"].enumerated().map { i, date in
+            leg("h\(i)", "h\(i)", -100, account: "a1", date: date)
+        }
+        let digest = try XCTUnwrap(Selectors.weeklyDigest(
+            history + [leg("p1", "e1", -125, account: "a1", date: "2026-05-14")], "l1", "2026-05-20"))
+        XCTAssertEqual(digest.avgWeeks, 4)
+        XCTAssertEqual(try XCTUnwrap(digest.vsAvgPct), 0.25, accuracy: 0.0001)
+    }
+
     /// A habitually-split merchant otherwise gets double weight in the vote.
     func test_suggestCategory_weighsAPurchaseOnce() {
         let txns = [

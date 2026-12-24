@@ -46,9 +46,10 @@ extension FinchStore {
     /// The DATA-anchored "today" = the max tx date (falls back to the wall
     /// clock only when there are no transactions). The web anchors the Insights
     /// forecast/digest on the data (demo determinism, no hydration mismatch) — use
-    /// this ONLY for those surfaces. BUDGET CYCLES no longer use it: they take
-    /// `budgetToday`, because a cycle that stops advancing when you stop spending
-    /// showed last month's budget on the 1st. See `budgetToday`.
+    /// this ONLY for those surfaces, minus the weekly digest and the month forecast,
+    /// which name a real week or month (`wallToday`). BUDGET CYCLES no longer use it:
+    /// they take `budgetToday`, because a cycle that stops advancing when you stop
+    /// spending showed last month's budget on the 1st. See `budgetToday`.
     /// Anything that means the literal current day (calendar Today ring,
     /// Today/Yesterday labels, scheduled next-runs, posting dates) must use
     /// `wallToday` — this value lags behind the real date whenever the newest

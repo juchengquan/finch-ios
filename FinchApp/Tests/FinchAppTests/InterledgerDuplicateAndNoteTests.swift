@@ -8,20 +8,22 @@ import FinchCore
 @MainActor
 final class InterledgerDuplicateAndNoteTests: XCTestCase {
 
-    /// A transfer from the active ledger to "tokyo", with a note. Returns both halves.
-    private func transfer() async throws -> (store: FinchStore, sent: Tx, received: Tx) {
+    /// 100 sent from the active ledger to "tokyo", with a note. Returns both halves.
+    /// `currency` is the other ledger's; nil = the active ledger's own.
+    private func transfer(arriving: Double = 15000, currency: String? = "JPY") async throws -> (store: FinchStore, sent: Tx, received: Tx) {
         let packURL = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "sample", withExtension: "finch", subdirectory: "Fixtures/roundtrip"))
         let store = FinchStore()
         try await store.loadPack(from: try Data(contentsOf: packURL), confirmOverwrite: true)
-        try store.apply(.createLedger, Args(["id": .string("tokyo"), "name": .string("Tokyo"), "base": .string("JPY")]))
+        let other = currency ?? store.baseCurrency
+        try store.apply(.createLedger, Args(["id": .string("tokyo"), "name": .string("Tokyo"), "base": .string(other)]))
         try store.apply(.createAccount, Args([
             "id": .string("tokyo-cash"), "ledgerId": .string("tokyo"), "name": .string("Cash"),
-            "type": .string("cash"), "currency": .string("JPY")]))
+            "type": .string("cash"), "currency": .string(other)]))
         let from = try XCTUnwrap(store.accounts.first { $0.currency == store.baseCurrency }?.id)
         try store.apply(.createInterledgerTransfer, Args([
             "fromAccountId": .string(from), "toAccountId": .string("tokyo-cash"), "fromAmount": .double(100),
-            "toAmount": .double(15000), "date": .string("2026-05-20"), "note": .string("trip float")]))
+            "toAmount": .double(arriving), "date": .string("2026-05-20"), "note": .string("trip float")]))
         let sent = try XCTUnwrap(store.txns.first { $0.kind == "interledger" })
         let received = try XCTUnwrap(store.txns(forLedger: "tokyo").first { $0.kind == "interledger" })
         return (store, sent, received)
@@ -38,20 +40,39 @@ final class InterledgerDuplicateAndNoteTests: XCTestCase {
 
     func test_duplicateFillsBothAccountsAndTheReceivedAmount() async throws {
         let (store, sent, _) = try await transfer()
-        let seed = AddTransactionSheet.interledgerPrefill(
-            sent, partner: store.interledgerPartner(of: sent.id), pickable: ["tokyo-cash"])
+        let seed = AddTransactionSheet.interledgerPrefill(sent, store: store)
         XCTAssertEqual(seed.from, sent.account)
         XCTAssertEqual(seed.to, "tokyo-cash")
         XCTAssertEqual(DecimalInput.parse(seed.received), 15000)
+        XCTAssertFalse(seed.separateReceived, "two currencies already show both amounts")
     }
 
-    func test_anAccountThatCannotBePickedLeavesToEmpty() async throws {
+    /// 100 sent, 98 arrived after a fee: the copy used to record 100 arriving.
+    func test_oneCurrencyWithTwoAmountsCopiesBoth() async throws {
+        let (store, sent, _) = try await transfer(arriving: 98, currency: nil)
+        let seed = AddTransactionSheet.interledgerPrefill(sent, store: store)
+        XCTAssertEqual(seed.to, "tokyo-cash")
+        XCTAssertTrue(seed.separateReceived)
+        XCTAssertEqual(AddTransactionSheet.receivedAmount(sent: 100, typed: seed.received, asked: true), 98)
+    }
+
+    func test_oneCurrencyWithOneAmountStaysOneRow() async throws {
+        let (store, sent, _) = try await transfer(arriving: 100, currency: nil)
+        XCTAssertEqual(AddTransactionSheet.interledgerPrefill(sent, store: store),
+                       .init(from: sent.account, to: "tokyo-cash"))
+    }
+
+    func test_anArchivedAccountLeavesToEmpty() async throws {
         let (store, sent, _) = try await transfer()
-        let seed = AddTransactionSheet.interledgerPrefill(
-            sent, partner: store.interledgerPartner(of: sent.id), pickable: [])
-        XCTAssertEqual(seed.from, sent.account)
-        XCTAssertEqual(seed.to, "")
-        XCTAssertEqual(seed.received, "")
+        try store.apply(.archiveAccount, Args(["id": .string("tokyo-cash")]))
+        XCTAssertEqual(AddTransactionSheet.interledgerPrefill(sent, store: store), .init(from: sent.account))
+    }
+
+    func test_receivedAmount() {
+        XCTAssertEqual(AddTransactionSheet.receivedAmount(sent: 100, typed: "98", asked: false), 100)
+        XCTAssertEqual(AddTransactionSheet.receivedAmount(sent: 100, typed: "98", asked: true), 98)
+        XCTAssertNil(AddTransactionSheet.receivedAmount(sent: 100, typed: "", asked: true))
+        XCTAssertNil(AddTransactionSheet.receivedAmount(sent: 100, typed: "0", asked: true))
     }
 
     func test_onlyTheSendingHalfOffersDuplicate() async throws {
@@ -77,11 +98,13 @@ final class InterledgerDuplicateAndNoteTests: XCTestCase {
 
     // MARK: the note
 
-    /// Save as the Edit sheet does, with only the note changed.
+    private let day = AppDate.isoDay.date(from: "2026-05-20")!
+
+    /// Save what the Edit sheet saves, with only the note changed.
     private func save(_ store: FinchStore, _ half: Tx, note: String) throws {
-        var args: [String: JSONValue] = ["id": .string(half.id), "fromAmount": .double(100), "toAmount": .double(15000)]
-        args.merge(EditTransactionSheet.interledgerNoteArg(note, was: half.note)) { $1 }
-        try store.apply(.updateInterledgerTransfer, Args(args))
+        let (mine, theirs) = half.account == "tokyo-cash" ? (15000.0, 100.0) : (100.0, 15000.0)
+        try store.apply(.updateInterledgerTransfer, Args(
+            EditTransactionSheet.interledgerArgs(half, mine: mine, theirs: theirs, date: day, note: note)))
     }
 
     func test_anEmptiedNoteIsSavedAsEmptyOnBothHalves() async throws {
@@ -93,11 +116,20 @@ final class InterledgerDuplicateAndNoteTests: XCTestCase {
 
     func test_anUnchangedNoteIsKeptAndAnEditedOneSaved() async throws {
         let (store, sent, _) = try await transfer()
-        XCTAssertEqual(EditTransactionSheet.interledgerNoteArg("trip float", was: "trip float"), [:])
-        XCTAssertEqual(EditTransactionSheet.interledgerNoteArg("", was: nil), [:])
+        XCTAssertNil(EditTransactionSheet.interledgerArgs(sent, mine: 100, theirs: 15000, date: day, note: "trip float")["note"])
         try save(store, sent, note: "trip float")
         XCTAssertEqual(try notes(store), ["trip float", "trip float"])
         try save(store, sent, note: "hotel")
         XCTAssertEqual(try notes(store), ["hotel", "hotel"])
+    }
+
+    /// Whichever half is open, "from" stays the side the money left.
+    func test_eitherHalfSavesTheSameDirection() async throws {
+        let (_, sent, received) = try await transfer()
+        for args in [EditTransactionSheet.interledgerArgs(sent, mine: 100, theirs: 15000, date: day, note: ""),
+                     EditTransactionSheet.interledgerArgs(received, mine: 15000, theirs: 100, date: day, note: "")] {
+            XCTAssertEqual(args["fromAmount"], .double(100))
+            XCTAssertEqual(args["toAmount"], .double(15000))
+        }
     }
 }

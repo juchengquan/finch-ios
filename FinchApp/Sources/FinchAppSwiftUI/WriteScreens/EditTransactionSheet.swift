@@ -694,28 +694,32 @@ struct EditTransactionSheet: View {
         if partner != nil, !(theirs ?? 0 > 0) {
             errorMessage = String(localized: "Enter an amount greater than 0."); return
         }
-        let iAmOutgoing = (liveTxn.nativeAmount ?? liveTxn.amount) < 0
-        var args: [String: JSONValue] = [
-            "id": .string(txn.id),
-            "date": .string(Self.day(date)),
-            "time": .string(Self.time(date)),
-        ]
-        args["fromAmount"] = .double(iAmOutgoing ? mine : (theirs ?? mine))
-        args["toAmount"] = .double(iAmOutgoing ? (theirs ?? mine) : mine)
-        args.merge(Self.interledgerNoteArg(note, was: txn.note)) { $1 }
         do {
-            try store.apply(.updateInterledgerTransfer, Args(args))
+            try store.apply(.updateInterledgerTransfer, Args(
+                Self.interledgerArgs(txn, mine: mine, theirs: theirs, date: date, note: note)))
             dismiss()
         } catch {
             errorMessage = i18nMessage(error)
         }
     }
 
-    /// The note part of an edit to a transfer between ledgers: absent when unchanged,
-    /// "" when emptied. `updateInterledgerTransfer` reads a missing or null note as
-    /// "keep it", here and on the web, so leaving an emptied one out kept the old (#22).
-    static func interledgerNoteArg(_ note: String, was old: String?) -> [String: JSONValue] {
-        note == (old ?? "") ? [:] : ["note": .string(note)]
+    /// Everything an edit to a transfer between ledgers saves. `txn` is the half that
+    /// was opened, `mine` its new amount and `theirs` the other half's (nil = no other half).
+    ///
+    /// The note is left out when unchanged and sent as "" when emptied:
+    /// `updateInterledgerTransfer` reads a missing or null note as "keep it", here and on
+    /// the web, so leaving an emptied one out kept the old (#22).
+    static func interledgerArgs(_ txn: Tx, mine: Double, theirs: Double?, date: Date, note: String) -> [String: JSONValue] {
+        let iAmOutgoing = (txn.nativeAmount ?? txn.amount) < 0
+        var args: [String: JSONValue] = [
+            "id": .string(txn.id),
+            "date": .string(day(date)),
+            "time": .string(time(date)),
+            "fromAmount": .double(iAmOutgoing ? mine : (theirs ?? mine)),
+            "toAmount": .double(iAmOutgoing ? (theirs ?? mine) : mine),
+        ]
+        if note != (txn.note ?? "") { args["note"] = .string(note) }
+        return args
     }
 
     private func save() {

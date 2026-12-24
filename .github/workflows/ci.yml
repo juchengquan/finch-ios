@@ -73,6 +73,9 @@ jobs:
       - name: i18n - UIKit strings are localized
         run: python3 scripts/uikit-strings-guard.py
 
+      - name: The list of retried tests reads logs correctly
+        run: python3 scripts/test_retried_tests.py
+
       # Localizable.xcstrings is GENERATED from extracted-keys.json +
       # zh-manual.json. Rebuild and fail if the committed file differs.
       - name: i18n - catalog is reproducible from its inputs

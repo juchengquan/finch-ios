@@ -166,6 +166,12 @@ struct AddTransactionSheet: View {
                                   separateReceived: sameCurrency && !sameAmount)
     }
 
+    /// Whether the sheet shows, and saves, a received amount of its own. Inside one
+    /// ledger and one currency the two sides are always the same figure.
+    static func asksReceived(crossCurrency: Bool, separate: Bool, crossLedger: Bool) -> Bool {
+        crossCurrency || (separate && crossLedger)
+    }
+
     /// What arrives: the typed received amount where the sheet asks for one (nil if it
     /// isn't above 0), else the amount sent.
     static func receivedAmount(sent: Double, typed: String, asked: Bool) -> Double? {
@@ -319,8 +325,9 @@ struct AddTransactionSheet: View {
     private var transferIsCrossCurrency: Bool {
         kind == .transfer && currency(of: fromAccountId) != currency(of: toAccountId)
     }
-    /// Whether the sheet shows a received amount of its own.
-    private var asksReceived: Bool { transferIsCrossCurrency || (separateReceived && isCrossLedger) }
+    private var asksReceived: Bool {
+        Self.asksReceived(crossCurrency: transferIsCrossCurrency, separate: separateReceived, crossLedger: isCrossLedger)
+    }
 
     /// The two splits (category, account) are mutually exclusive: the engine
     /// refuses an entry that's split both ways at once (`error.split.multiAccount`,

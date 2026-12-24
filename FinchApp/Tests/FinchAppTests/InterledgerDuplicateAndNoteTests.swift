@@ -52,8 +52,8 @@ final class InterledgerDuplicateAndNoteTests: XCTestCase {
         let (store, sent, _) = try await transfer(arriving: 98, currency: nil)
         let seed = AddTransactionSheet.interledgerPrefill(sent, store: store)
         XCTAssertEqual(seed.to, "tokyo-cash")
-        XCTAssertTrue(seed.separateReceived)
-        XCTAssertEqual(AddTransactionSheet.receivedAmount(sent: 100, typed: seed.received, asked: true), 98)
+        let asked = AddTransactionSheet.asksReceived(crossCurrency: false, separate: seed.separateReceived, crossLedger: true)
+        XCTAssertEqual(AddTransactionSheet.receivedAmount(sent: 100, typed: seed.received, asked: asked), 98)
     }
 
     func test_oneCurrencyWithOneAmountStaysOneRow() async throws {
@@ -66,6 +66,13 @@ final class InterledgerDuplicateAndNoteTests: XCTestCase {
         let (store, sent, _) = try await transfer()
         try store.apply(.archiveAccount, Args(["id": .string("tokyo-cash")]))
         XCTAssertEqual(AddTransactionSheet.interledgerPrefill(sent, store: store), .init(from: sent.account))
+    }
+
+    func test_whenTheSheetAsksForAReceivedAmount() {
+        XCTAssertTrue(AddTransactionSheet.asksReceived(crossCurrency: false, separate: true, crossLedger: true))
+        XCTAssertFalse(AddTransactionSheet.asksReceived(crossCurrency: false, separate: true, crossLedger: false))
+        XCTAssertFalse(AddTransactionSheet.asksReceived(crossCurrency: false, separate: false, crossLedger: true))
+        XCTAssertTrue(AddTransactionSheet.asksReceived(crossCurrency: true, separate: false, crossLedger: false))
     }
 
     func test_receivedAmount() {

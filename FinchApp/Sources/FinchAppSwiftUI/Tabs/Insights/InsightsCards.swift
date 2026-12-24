@@ -467,25 +467,33 @@ struct CategoryDeltasCard: View {
     }
 }
 
-/// This week's recap: spent / income / net vs prior + 12-week average.
+/// The last full week's recap (Monday to Sunday, what `weeklyDigest` covers):
+/// spent / income / net, against the 12-week average.
 struct WeeklyDigestCard: View {
     @EnvironmentObject private var store: FinchStore
     var body: some View {
-        Card(title: "This week") {
+        Card(title: String(localized: "Last week")) {
             if let d = Selectors.weeklyDigest(store.txns, store.activeLedgerId, store.today) {
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Spent", value: store.displayMoneyBase(d.spent))
                     LabeledContent("Income", value: store.displayMoneyBase(d.income))
                     LabeledContent("Net", value: store.displayMoneyBase(d.net))
                     if let vs = d.vsAvgPct {
-                        Text("\(vs > 0 ? "+" : "")\(Int(vs))% vs \(d.avgWeeks)-week average")
+                        Text("\(Self.percentText(vs)) vs \(d.avgWeeks)-week average")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             } else {
-                Text("No activity this week").font(.caption).foregroundStyle(.secondary)
+                Text("No activity last week").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// `vsAvgPct` is a FRACTION (0.25 = 25%), as the web's is. Printed as it came,
+    /// anything under twice the average read 0% (#21).
+    static func percentText(_ fraction: Double) -> String {
+        let percent = Int((fraction * 100).rounded())
+        return "\(percent > 0 ? "+" : "")\(percent)%"
     }
 }
 

@@ -255,6 +255,16 @@
         }
       }
     },
+    "%@ vs %lld-week average": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 较 %2$lld 周均值"
+          }
+        }
+      }
+    },
     "%@ · %@": {},
     "%@ · %@ total": {
       "localizations": {
@@ -379,16 +389,6 @@
       }
     },
     "%@%lld%%": {},
-    "%@%lld%% vs %lld-week average": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@%2$lld%% 较 %3$lld 周均值"
-          }
-        }
-      }
-    },
     "%@/mo": {
       "localizations": {
         "zh-Hans": {
@@ -5425,6 +5425,16 @@
         }
       }
     },
+    "Last week": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上周"
+          }
+        }
+      }
+    },
     "Latest": {
       "localizations": {
         "zh-Hans": {
@@ -6335,12 +6345,12 @@
         }
       }
     },
-    "No activity this week": {
+    "No activity last week": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本周无动态"
+            "value": "上周无动态"
           }
         }
       }

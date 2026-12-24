@@ -169,6 +169,8 @@ public struct AccountRow: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var openingDate: String?
     public var lastReconciledAt: String?
     public var lastReconciledBalance: Double?
+    /// Stored colour as `#rrggbb`; nil = none. The web keeps it but no longer offers it.
+    public var color: String?
     /// Curated icon name; nil = derive from `type`, which is what every account
     /// did before the column existed.
     public var icon: String?
@@ -187,7 +189,7 @@ public struct AccountRow: Identifiable, Codable, Equatable, Hashable, Sendable {
     public init(id: String, balance: Double, ledgerId: String? = nil, currency: String? = nil,
                 includeInNetWorth: Int? = nil, isActive: Bool? = nil, name: String? = nil,
                 type: String? = nil, groupId: String? = nil, groupName: String? = nil,
-                sortOrder: Int? = nil,
+                sortOrder: Int? = nil, color: String? = nil,
                 icon: String? = nil, notes: String? = nil,
                 statementDay: Int? = nil, dueDay: Int? = nil, creditLimit: Double? = nil,
                 institution: String? = nil, accountLast4: String? = nil,
@@ -199,7 +201,7 @@ public struct AccountRow: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.type = type; self.groupId = groupId; self.groupName = groupName
         self.sortOrder = sortOrder; self.openingBalanceBase = openingBalanceBase
         self.openingBalance = openingBalance; self.openingDate = openingDate
-        self.icon = icon; self.notes = notes
+        self.color = color; self.icon = icon; self.notes = notes
         self.statementDay = statementDay; self.dueDay = dueDay; self.creditLimit = creditLimit
         self.institution = institution; self.accountLast4 = accountLast4
         self.lastReconciledAt = lastReconciledAt; self.lastReconciledBalance = lastReconciledBalance

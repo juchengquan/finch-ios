@@ -1,6 +1,28 @@
 import SwiftUI
 import FinchCore
 
+/// The colour swatches' state. Holds the account's stored colour beside the
+/// selected one, so a save that never touched the swatches sends no colour:
+/// the sheet used to start empty and send null, wiping it (#20).
+struct AccountColorChoice {
+    private let stored: String?
+    private(set) var selected: String?       // nil = none
+
+    init(stored: String?) {
+        self.stored = stored
+        selected = stored
+    }
+
+    /// Pressing the selected swatch clears it.
+    mutating func tap(_ hex: String) { selected = selected == hex ? nil : hex }
+
+    /// The colour part of an edit: absent when unchanged, null to clear.
+    var patch: [String: JSONValue] {
+        if selected == stored { return [:] }
+        return ["color": selected.map { JSONValue.string($0) } ?? .null]
+    }
+}
+
 /// Add or edit an account. `nil` account = add (`createAccount`); otherwise edit
 /// (`updateAccount`). Currency is **add-only** (the engine intentionally doesn't
 /// patch it); opening balance is editable — changes go through the native-first
@@ -17,7 +39,7 @@ struct AccountSheet: View {
     @State private var currency: String
     @State private var groupId: String          // "" = none
     @State private var openingBalance = ""
-    @State private var colorHex = ""             // "" = none
+    @State private var color: AccountColorChoice
     @State private var includeInNetWorth: Bool
     @State private var errorMessage: String?
 
@@ -58,6 +80,7 @@ struct AccountSheet: View {
         if let ob = account?.openingBalance, ob != 0 {
             _openingBalance = State(initialValue: DecimalInput.text(ob, currency: account?.currency ?? defaultCurrency))
         }
+        _color = State(initialValue: AccountColorChoice(stored: account?.color))
         _icon = State(initialValue: account?.icon ?? "")
         _notes = State(initialValue: account?.notes ?? "")
         _institution = State(initialValue: account?.institution ?? "")
@@ -180,8 +203,8 @@ struct AccountSheet: View {
                 HStack(spacing: 14) {
                     ForEach(Self.palette, id: \.hex) { swatch in
                         Circle().fill(swatch.color).frame(width: 26, height: 26)
-                            .overlay(Circle().stroke(Color.primary, lineWidth: colorHex == swatch.hex ? 2.5 : 0))
-                            .onTapGesture { colorHex = (colorHex == swatch.hex ? "" : swatch.hex) }
+                            .overlay(Circle().stroke(Color.primary, lineWidth: color.selected == swatch.hex ? 2.5 : 0))
+                            .onTapGesture { color.tap(swatch.hex) }
                             .accessibilityLabel("Color \(swatch.hex)")
                     }
                 }
@@ -297,9 +320,7 @@ struct AccountSheet: View {
             ]
             patch.merge(Self.cardPatch(isCard: isCard, creditLimit: creditLimit,
                                        statementDay: statementDay, dueDay: dueDay)) { $1 }
-            // Colour clears on explicit null, like every other optional here —
-            // without this, deselecting a swatch could never be saved.
-            patch["color"] = colorHex.isEmpty ? .null : .string(colorHex)
+            patch.merge(color.patch) { $1 }
             do {
                 try store.apply(.updateAccount, Args(["id": .string(account.id), "patch": .object(patch)]))
                 // Opening balance rides along only when the amount OR the date
@@ -321,7 +342,7 @@ struct AccountSheet: View {
                 "type": .string(type), "currency": .string(currency),
             ]
             if !groupId.isEmpty { args["groupId"] = .string(groupId) }
-            if !colorHex.isEmpty { args["color"] = .string(colorHex) }
+            if let hex = color.selected { args["color"] = .string(hex) }
             for (key, value) in ["icon": icon, "notes": notes,
                                  "institution": institution, "accountLast4": last4] {
                 if case .string(let v) = textValue(value) { args[key] = .string(v) }

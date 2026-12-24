@@ -142,8 +142,18 @@ final class LoweredLedgerTests: XCTestCase {
     func test_theLaunchAuditIsRecorded() async throws {
         let store = FinchStore()
         store.bootstrap()
+        let q = try XCTUnwrap(store.dbQueue)
         store.runAuditInBackground()
-        for _ in 0..<100 where (try meta()["last_audit"] as String?) == nil { try await Task.sleep(nanoseconds: 20_000_000) }
-        XCTAssertNotNil(try meta()["last_audit"] as String?)
+        // Through the store's own queue, which waits its turn. A second connection
+        // (`meta()`) polled while the audit was writing threw "database is locked" (#32).
+        func recorded() async throws -> String? {
+            try await q.read { try String.fetchOne($0, sql: "SELECT last_audit FROM db_metadata") }
+        }
+        for _ in 0..<100 {
+            if try await recorded() != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let audit = try await recorded()
+        XCTAssertNotNil(audit)
     }
 }

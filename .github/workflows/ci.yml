@@ -182,13 +182,14 @@ jobs:
       # meaningful. Read the result bundle before assuming noise.
       - name: Build + test FinchApp
         run: |
+          set -o pipefail
           xcodebuild test -project FinchApp.xcodeproj -scheme FinchApp \
             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
             -derivedDataPath /tmp/dd \
             -retry-tests-on-failure -test-iterations 3 \
             -test-repetition-relaunch-enabled YES \
             -skipPackagePluginValidation -skipMacroValidation \
-            COMPILER_INDEX_STORE_ENABLE=NO
+            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/app-tests.log
 
       # The split-shell tests skip below width 700, so they only really run on
       # an iPad. test-without-building reuses /tmp/dd.
@@ -208,6 +209,13 @@ jobs:
             echo "::error::No iPad test actually ran - every case skipped. This step is not providing coverage."
             exit 1
           fi
+
+      # A retry that passes leaves the run green, which hid 8 of 18 runs' worth of
+      # intermittent failures (#32). Names them on the run page; never fails the run.
+      - name: List the tests that needed a retry
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/retried-tests.py /tmp/app-tests.log /tmp/ipad-tests.log
 
       # i18n guard 2 - needs a compile. A new UI string missing from
       # extracted-keys.json is absent from the catalog and renders English.

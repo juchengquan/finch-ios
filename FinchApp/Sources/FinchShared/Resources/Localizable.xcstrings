@@ -9330,7 +9330,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点按 + 以添加定期交易。"
+            "value": "点按 + 添加周期性交易。"
           }
         }
       }

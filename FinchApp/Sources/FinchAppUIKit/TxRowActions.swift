@@ -63,7 +63,7 @@ struct TxRowActions {
             duplicate(tx)
         }
         guard let markReviewed, ReviewQueue.needsReview(tx) else {
-            return UISwipeActionsConfiguration(actions: [dup])
+            return UISwipeActionsConfiguration(actions: txnCanDuplicate(tx) ? [dup] : [])
         }
         // In the queue, Reviewed is FIRST — the outer edge, so a full swipe right ticks
         // the row off, the Mail-inbox gesture. Safe as the full-swipe action: it is
@@ -79,7 +79,7 @@ struct TxRowActions {
             done(true)
             markReviewed(tx)
         }
-        return UISwipeActionsConfiguration(actions: [reviewed, dup])
+        return UISwipeActionsConfiguration(actions: txnCanDuplicate(tx) ? [reviewed, dup] : [reviewed])
     }
 
     /// Delete only, now that the status action has moved to the glyph.
@@ -108,9 +108,11 @@ struct TxRowActions {
     func menu(_ tx: Tx) -> UIMenu {
         var items: [UIMenuElement] = [
             UIAction(title: String(localized: "Edit"), image: UIImage(systemName: "pencil")) { _ in edit(tx) },
-            UIAction(title: String(localized: "Duplicate"),
-                     image: UIImage(systemName: "plus.square.on.square")) { _ in duplicate(tx) },
         ]
+        if txnCanDuplicate(tx) {
+            items.append(UIAction(title: String(localized: "Duplicate"),
+                                  image: UIImage(systemName: "plus.square.on.square")) { _ in duplicate(tx) })
+        }
         if let previewReceipt {
             items.append(UIAction(title: String(localized: "Preview receipt"),
                                   image: UIImage(systemName: "paperclip")) { _ in previewReceipt(tx) })

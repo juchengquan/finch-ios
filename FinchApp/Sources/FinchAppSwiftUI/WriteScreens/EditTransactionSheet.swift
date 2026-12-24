@@ -702,13 +702,20 @@ struct EditTransactionSheet: View {
         ]
         args["fromAmount"] = .double(iAmOutgoing ? mine : (theirs ?? mine))
         args["toAmount"] = .double(iAmOutgoing ? (theirs ?? mine) : mine)
-        if !note.isEmpty { args["note"] = .string(note) }
+        args.merge(Self.interledgerNoteArg(note, was: txn.note)) { $1 }
         do {
             try store.apply(.updateInterledgerTransfer, Args(args))
             dismiss()
         } catch {
             errorMessage = i18nMessage(error)
         }
+    }
+
+    /// The note part of an edit to a transfer between ledgers: absent when unchanged,
+    /// "" when emptied. `updateInterledgerTransfer` reads a missing or null note as
+    /// "keep it", here and on the web, so leaving an emptied one out kept the old (#22).
+    static func interledgerNoteArg(_ note: String, was old: String?) -> [String: JSONValue] {
+        note == (old ?? "") ? [:] : ["note": .string(note)]
     }
 
     private func save() {

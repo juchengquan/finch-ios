@@ -132,11 +132,20 @@ struct AddTransactionSheet: View {
     static func prefillKind(_ p: Tx) -> Kind {
         switch p.kind {
         case "income":     return .income
-        case "transfer":   return .transfer
+        case "transfer", "interledger": return .transfer
         case "refund":     return .refund
         case "adjustment": return .adjust
         default:           return .expense
         }
+    }
+
+    /// What a duplicate of a transfer to another ledger starts with. Its other half is
+    /// in a ledger the store does not project, so it comes from `interledgerPartner`.
+    /// To stays empty when that account can't be picked (archived, or no other half).
+    static func interledgerPrefill(_ p: Tx, partner: InterledgerPartner?,
+                                   pickable: Set<String>) -> (from: String, to: String, received: String) {
+        guard let partner, pickable.contains(partner.accountId) else { return (p.account, "", "") }
+        return (p.account, partner.accountId, DecimalInput.text(abs(partner.amount), currency: partner.currency))
     }
 
     /// The sourceTemplateId/occurrenceDate link args for a scheduled-occurrence
@@ -671,7 +680,13 @@ struct AddTransactionSheet: View {
                 // either row can be the one swiped. Pair them by transferGroupId and
                 // let the SIGN decide direction (from = the negative leg) — the same
                 // rule EditTransactionSheet uses.
-                if let gid = p.transferGroupId {
+                if p.kind == "interledger" {
+                    let seed = Self.interledgerPrefill(p, partner: store.interledgerPartner(of: p.id),
+                                                       pickable: Set(foreignAccounts.map(\.id)))
+                    fromAccountId = seed.from
+                    toAccountId = seed.to
+                    if !seed.to.isEmpty, transferIsCrossCurrency { received = seed.received }
+                } else if let gid = p.transferGroupId {
                     let legs = store.txns.filter { $0.transferGroupId == gid }
                     let from = legs.first { ($0.nativeAmount ?? $0.amount) < 0 }
                     let to = legs.first { ($0.nativeAmount ?? $0.amount) > 0 }

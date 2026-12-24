@@ -52,7 +52,7 @@ struct TxnSwipeActions: ViewModifier {
                     SwipeButton("Reviewed", systemImage: "text.badge.checkmark") { markReviewed(txn) }
                         .tint(.teal)
                 }
-                duplicateButton
+                if txnCanDuplicate(txn) { duplicateButton }
             }
             // Delete only. The status action moved to the row's leading glyph in
             // `19f1d32a` — one tap, and no swipe left open while the row relocates,
@@ -64,7 +64,9 @@ struct TxnSwipeActions: ViewModifier {
             }
             .contextMenu {        // right-click parity on Mac/iPad (swipe is touch-only)
                 Button { edit(txn) } label: { Label("Edit", systemImage: "pencil") }
-                Button { duplicate(txn) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                if txnCanDuplicate(txn) {
+                    Button { duplicate(txn) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                }
                 if let previewReceipt {
                     Button { previewReceipt(txn) } label: { Label("Preview receipt", systemImage: "paperclip") }
                 }
@@ -76,9 +78,10 @@ struct TxnSwipeActions: ViewModifier {
             }
     }
 
-    // Duplicate is offered on EVERY kind. It used to be expense/income-only, but
-    // that was a guard around an incomplete prefill (which mapped every non-income
-    // kind to .expense), not a statement about which kinds are duplicable.
+    // Duplicate is offered on every kind, with one exception (`txnCanDuplicate`). It
+    // used to be expense/income-only, but that was a guard around an incomplete prefill
+    // (which mapped every non-income kind to .expense), not a statement about which
+    // kinds are duplicable.
     private var duplicateButton: some View {
         SwipeButton("Duplicate", systemImage: "plus.square.on.square") { duplicate(txn) }
             .tint(.indigo)
@@ -118,6 +121,13 @@ extension View {
                                  previewReceipt: previewReceipt,
                                  markReviewed: markReviewed))
     }
+}
+
+/// Whether a row offers Duplicate. The receiving half of a transfer between ledgers does
+/// not: the Add sheet's From is always an account of the ledger on screen, so it can't
+/// start a transfer that comes FROM another one (#22). The sending half can.
+func txnCanDuplicate(_ txn: Tx) -> Bool {
+    txn.kind != "interledger" || (txn.nativeAmount ?? txn.amount) < 0
 }
 
 /// Flip a transaction between pending and confirmed — the one implementation, so

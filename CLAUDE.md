@@ -79,6 +79,16 @@ build, not the code — so iOS-only modifiers stay shimmed in `Common/PlatformCo
 
 ## Test
 
+> **For now (2026-12-24): no Xcode testing on the owner's machine.** Do not run
+> `xcodebuild`, `xcodegen`, `swift build`, `swift test`, `scripts/ci-local.sh` or a
+> simulator locally unless the owner asks for that run. This overrides every instruction
+> in this file to run one, the pre-push gate included.
+> Test on GitHub instead: `gh workflow run ci.yml --ref <branch>` runs the full Apple suite
+> on a branch. Only the **"iOS full suite" job passing on the PR's head commit** counts:
+> "Apple build check" goes green even when GitHub never supplied a Mac. Until that job has
+> passed, keep the PR a draft and say it is untested. The owner lifts this by removing
+> this note.
+
 - **`swift build && swift test`** = `FinchCoreTests` + the four `ParityTests`
   gates. App-level tests run via the Xcode `FinchApp` scheme.
 - **Parity fixtures come from finch**, like `contract/`: the web's
@@ -453,6 +463,36 @@ edits go in `scripts/zh-manual.json`.
   `FinchApp.swift` is excluded from iOS, so `App.init` parsing is macOS-only dead code on
   iOS), or `finch://add`. Longer recipe:
   `docs/simulator-ui-driving.md`.
+
+## Building issues
+
+Issues are filed, built and merged through the `relay` skills (`file-issue`, `build-issue`;
+from juchengquan/claude-osprey).
+
+- **Check:** `gh workflow run ci.yml --ref <branch>`; it passes when the "iOS full suite" job
+  passes on the PR's head commit (see the note under **Test**). If GitHub has no Mac, tell the
+  owner; do not fall back to a local run.
+- **Quick check:** `python3 scripts/check-sync.py && python3 scripts/uikit-strings-guard.py`
+  (compiles nothing)
+- **Protected paths:** `~/_repository/finch-ios`: the owner's own working tree, edited
+  concurrently; never pull, check out, stash or reset there
+- **Generated files:**
+  - `Localizable.xcstrings` via `bun run scripts/build-xcstrings.ts`
+  - `contract/`, `Schema+Generated.swift` and the parity fixtures come from finch only, via its
+    `bun contract/tools/sync-ios.ts <this checkout>`
+- **Heavy areas:** `contract/`, `Pack.swift`, `FinchStore+ImportExport.swift`
+- **Hard rules:**
+  > No local `xcodebuild`, `xcodegen`, `swift build`, `swift test`, `scripts/ci-local.sh` or
+  > simulator runs unless the owner asks for that run. This covers builders, reviewers and
+  > mutation checks.
+  > Work only in your own worktree. Never stop or wait on processes by name.
+  > Never touch a physical device or the owner's real ledger.
+  > No `Co-Authored-By` trailer in commit messages.
+- **Branch prefixes:** `feat`, `fix`, `refactor`, `docs`, `chore`, `test`, `i18n`, `ci`, `perf`
+- **Review extras:** when it changes user-visible text, grep that the old key is gone from
+  every catalog file
+- **CI wait:** 180 minutes
+- **Max parallel builds:** 1; the owner raises it for a session when they want more
 
 ## Known OS issues (device-only)
 

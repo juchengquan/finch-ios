@@ -200,10 +200,12 @@ jobs:
         id: ipad-tests
         run: |
           set -o pipefail
-          # The machine stalls now and then in this step, and a tap made just after is
-          # lost (#32). One sample every 5 seconds of the load, memory, disk and
-          # busiest programs, to name what stalls it. Program names only, no arguments.
-          top -l 0 -s 5 -n 12 -o cpu -stats pid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &
+          # The machine stalls now and then in this step, and a tap made just after seems
+          # to be lost (#32). One sample every 5 seconds of the load, memory, disk and
+          # busiest programs, to find what stalls it. Program names only, no arguments.
+          # Programs that live only seconds get no row: if the rows add up to far less
+          # than the "CPU usage" line, suspect those.
+          top -l 0 -s 5 -n 25 -o cpu -stats pid,ppid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT
           xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \

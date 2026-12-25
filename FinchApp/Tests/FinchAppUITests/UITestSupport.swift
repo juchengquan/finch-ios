@@ -42,3 +42,25 @@ extension XCUIApplication {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.105, dy: 0.5)).tap()
     }
 }
+
+extension XCTestCase {
+    /// Keep a screenshot and the element tree with the result, for a failure that has to
+    /// explain itself. CI uploads the iPad result bundle when a test failed there, even if
+    /// its retry passed (#32).
+    func recordScreen(of app: XCUIApplication, named name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "\(name): element tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+    }
+
+    /// For `tearDownWithError`, before the app is terminated.
+    func recordScreenIfFailed(_ app: XCUIApplication?) {
+        guard let app, (testRun?.failureCount ?? 0) > 0 else { return }
+        recordScreen(of: app, named: "screen at the failure")
+    }
+}

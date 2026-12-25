@@ -201,7 +201,7 @@ jobs:
           set -o pipefail
           xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
             -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
-            -derivedDataPath /tmp/dd \
+            -derivedDataPath /tmp/dd -resultBundlePath /tmp/ipad-result.xcresult \
             -only-testing:FinchAppUITests/SplitMechanicsUITests \
             -only-testing:FinchAppUITests/SplitSelectionUITests \
             -only-testing:FinchAppUITests/SplitSelectionHostedUITests \
@@ -219,6 +219,25 @@ jobs:
         if: always()
         continue-on-error: true
         run: python3 scripts/retried-tests.py /tmp/app-tests.log /tmp/ipad-tests.log
+
+      # The iPad selection tests fail now and then for a cause nobody has seen (#32).
+      # Keeps each failure's screenshot and element tree, even when the retry passed.
+      - name: Did an iPad test fail, on any attempt?
+        id: ipad-failed
+        if: always()
+        run: |
+          if grep -qE "Test Case .* failed \(|Restarting after unexpected exit" /tmp/ipad-tests.log 2>/dev/null; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the iPad result
+        if: always() && steps.ipad-failed.outputs.yes == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-result-${{ github.run_attempt }}
+          path: /tmp/ipad-result.xcresult
+          retention-days: 30
 
       # i18n guard 2 - needs a compile. A new UI string missing from
       # extracted-keys.json is absent from the catalog and renders English.

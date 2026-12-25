@@ -48,10 +48,13 @@ extension XCTestCase {
     /// explain itself. CI uploads the iPad result bundle when a test failed there, even if
     /// its retry passed (#32).
     func recordScreen(of app: XCUIApplication, named name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
+        // The screen, not `app.screenshot()`: that queries the app first, so it fails on
+        // one that is frozen or gone, which is when the picture matters most.
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+        guard app.state == .runningForeground else { return }
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = "\(name): element tree"
         tree.lifetime = .keepAlways
@@ -60,7 +63,10 @@ extension XCTestCase {
 
     /// For `tearDownWithError`, before the app is terminated.
     func recordScreenIfFailed(_ app: XCUIApplication?) {
-        guard let app, (testRun?.failureCount ?? 0) > 0 else { return }
+        guard let app, (testRun?.totalFailureCount ?? 0) > 0 else { return }
+        // Reading the element tree of a frozen app can fail too. Keep the picture and
+        // let the rest of the teardown run.
+        continueAfterFailure = true
         recordScreen(of: app, named: "screen at the failure")
     }
 }

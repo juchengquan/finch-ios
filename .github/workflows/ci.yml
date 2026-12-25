@@ -197,6 +197,7 @@ jobs:
       # The split-shell tests skip below width 700, so they only really run on
       # an iPad. test-without-building reuses /tmp/dd.
       - name: Test the split shell on an iPad (regular width)
+        id: ipad-tests
         run: |
           set -o pipefail
           xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
@@ -226,16 +227,18 @@ jobs:
         id: ipad-failed
         if: always()
         run: |
-          if grep -qE "Test Case .* failed \(|Restarting after unexpected exit" /tmp/ipad-tests.log 2>/dev/null; then
+          # The error line too: app logging can cut a "failed" line in two.
+          if grep -qE "Test Case .* failed \(|error: -\[|Restarting after unexpected exit" /tmp/ipad-tests.log 2>/dev/null; then
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Keep the iPad result
-        if: always() && steps.ipad-failed.outputs.yes == 'true'
+        if: always() && (steps.ipad-failed.outputs.yes == 'true' || steps.ipad-tests.outcome == 'failure')
         continue-on-error: true
+        timeout-minutes: 10
         uses: actions/upload-artifact@v4
         with:
-          name: ipad-result-${{ github.run_attempt }}
+          name: ipad-result-${{ github.run_attempt }}.xcresult
           path: /tmp/ipad-result.xcresult
           retention-days: 30
 

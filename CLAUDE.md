@@ -124,7 +124,7 @@ the base.**
   and are skipped otherwise (the skip line gives the current count, read from the sources).
   `--ui` forces them on — use it when a `FinchShared` change moves what a screen shows —
   and `--no-ui` forces them off. A test that passed only on a retry is a pass, but the run
-  names it as a non-gating warning: post-merge CI's three retries hide the same flake.
+  names it as a non-gating warning; post-merge CI lists it on the run's page too.
 - **`--full`** = everything, cold `mktemp` DerivedData, mirroring the post-merge job
   fail-fast. A warm gate can pass on a stale product (has happened twice); acceptable now
   only because the cold post-merge run backstops every merge. Use `--full` — or the

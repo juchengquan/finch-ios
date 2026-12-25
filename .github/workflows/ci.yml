@@ -194,6 +194,18 @@ jobs:
             -skipPackagePluginValidation -skipMacroValidation \
             COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/app-tests.log
 
+      # The iPhone tests can leave their simulator running. On a 3-core runner that
+      # is a likely reason the iPad tests drop a tap now and then (#32). Logs what was
+      # running, so the guess can be checked; a failure here never fails the run.
+      - name: Shut down the iPhone simulator before the iPad tests
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          uptime
+          echo "Booted before:"; xcrun simctl list devices | grep Booted || echo "none"
+          xcrun simctl shutdown all
+          echo "Booted after:"; xcrun simctl list devices | grep Booted || echo "none"
+
       # The split-shell tests skip below width 700, so they only really run on
       # an iPad. test-without-building reuses /tmp/dd.
       - name: Test the split shell on an iPad (regular width)

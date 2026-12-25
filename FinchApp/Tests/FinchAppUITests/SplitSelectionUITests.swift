@@ -47,6 +47,7 @@ class SplitSelectionUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        recordScreenIfFailed(app)
         app?.terminate()
         app = nil
     }

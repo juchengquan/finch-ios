@@ -33,6 +33,7 @@ class TabMechanicsBase: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        recordScreenIfFailed(app)
         app?.terminate()
         app = nil
     }
@@ -104,18 +105,7 @@ class TabMechanicsBase: XCTestCase {
         return condition()
     }
 
-    /// Keep a screenshot and the element tree with the result, for a failure that has to
-    /// explain itself: a retried run's logs and screenshots are gone by the time anyone looks.
-    func recordScreen(named name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-        let tree = XCTAttachment(string: app.debugDescription)
-        tree.name = "\(name): element tree"
-        tree.lifetime = .keepAlways
-        add(tree)
-    }
+    func recordScreen(named name: String) { recordScreen(of: app, named: name) }
 
     /// One line for a failure message: anything modal that could be in the way.
     func onScreenSummary() -> String {

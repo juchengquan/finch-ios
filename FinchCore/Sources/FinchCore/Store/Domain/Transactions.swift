@@ -674,7 +674,12 @@ public enum Transactions {
         // €70 / €30 split edited to €120 reopened in dollars.
         if plainCatLegs.count >= 2 {
             let catLegs = plainCatLegs
-            let scaled = scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
+            // One side is not re-locked on its own (#42): without a money patch the
+            // carried legs keep their stored base figures verbatim (rounding them
+            // would leave a legacy yen-ledger cent to book as an fx leg).
+            let scaled: [Double] = willRelock
+                ? scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
+                : catLegs.map { $0["amount_base"] as Double }
             let typedCcy = origCurrency ?? newAcctCcy
             let typed = typedSplitCells(catLegs, typedTotal: origAmount ?? nativeAmount, typedCcy: typedCcy, base: base)
             ep.legs = .set([.account(acctLeg)] + catLegs.indices.map { i in
@@ -690,7 +695,9 @@ public enum Transactions {
 
         ep.legs = .set([
             .account(acctLeg),
-            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: Currencies.roundToMinorUnits(-amountBase, for: base),
+            // Not rounded here: a carried account leg keeps its stored base (#42), and
+            // when the money did change `resolveLegs` rounds this side anyway.
+            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: -amountBase,
                 memo: existingCat?["memo"], id: existingCat?["id"])),
         ])
         try Entries.rebuildEntry(db, entryId, ep)

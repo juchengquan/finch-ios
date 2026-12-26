@@ -52,6 +52,24 @@ enum NotificationState {
     private static let snoozeKey = "finch.notifications.snoozedUntil"
     private static let summaryKey = "finch.notifications.summarySentOn"
     private static let autoPostToldKey = "finch.notifications.autoPostRefusalsTold"
+    private static let heldRefusalsKey = "finch.notifications.heldRefusals"
+
+    /// A refusal raised while the permission prompt was still unanswered.
+    struct HeldRefusal: Codable, Equatable {
+        let id, title, body: String
+        let tab: String?
+    }
+
+    /// The refusals waiting for that answer (#38). Saved, because nothing raises one
+    /// again: an auto-post run does not go back over earlier days, nor the Watch over an
+    /// add it has sent. So closing the app on the prompt must not lose them.
+    static var heldRefusals: [HeldRefusal] {
+        get {
+            UserDefaults.standard.data(forKey: heldRefusalsKey)
+                .flatMap { try? JSONDecoder().decode([HeldRefusal].self, from: $0) } ?? []
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: heldRefusalsKey) }
+    }
 
     /// The auto-post refusals the last run reported, as `templateId:occurrence`
     /// (`NotificationPlanner.autoPostRefusalAlerts`).
@@ -92,6 +110,14 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     private let center = UNUserNotificationCenter.current()
     private weak var store: FinchStore?
     private weak var router: DeepLinkRouter?
+    /// The notification permission as it stands, and handing a request to iOS.
+    /// Replaced in tests, which must not raise the prompt (#32).
+    var permission: @MainActor () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+    var submit: @MainActor (UNNotificationRequest) async throws -> Void = {
+        try await UNUserNotificationCenter.current().add($0)
+    }
     /// True when the user denied notification permission — surfaced in Settings
     /// so the otherwise-silently-dropped alerts have an explanation + a fix.
     @Published public private(set) var authorizationDenied = false
@@ -161,7 +187,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// schedules: the planner, a refusal, a snooze.
     private func add(_ request: UNNotificationRequest) async {
         guard !Self.isSilencedForUITests else { return }
-        try? await center.add(request)
+        try? await submit(request)
     }
 
     public func requestPermissionIfNeeded() async {
@@ -193,9 +219,18 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
 
     private func performRefresh() async {
         guard let store else { return }
-        let status = await center.notificationSettings().authorizationStatus
+        let status = await permission()
         authorizationDenied = (status == .denied)
+        // Nothing while the prompt is still up: an alert planned now would be recorded as
+        // shown without ever appearing, and the refresh after "Allow" would skip it
+        // (#38). The launch sequence refreshes once the user has answered.
+        if status == .notDetermined { return }
+        let held = NotificationState.heldRefusals
+        if !held.isEmpty { NotificationState.heldRefusals = [] }
         if status == .denied { return }   // nothing to schedule; the system drops them
+        for r in held {
+            await postRefusal(id: r.id, title: r.title, body: r.body, tab: r.tab.flatMap(AppTab.init(rawValue:)))
+        }
         // today = data-anchored (budget windows); wallToday = the real calendar
         // day (is-it-due-now). See NotificationPlanner.plan.
         let planned = NotificationPlanner.plan(
@@ -303,9 +338,24 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// to 08:00 would only make it look as if nothing happened.
     ///
     /// `tab` is where a tap on it opens.
+    ///
+    /// Raised while the permission prompt is unanswered, it is kept until the first
+    /// refresh after the answer (`NotificationState.heldRefusals`).
     public func notifyRefused(id: String, title: String, body: String, holdForQuietHours: Bool = true,
                               tab: AppTab? = nil) async {
-        guard await center.notificationSettings().authorizationStatus != .denied else { return }
+        switch await permission() {
+        case .denied: return
+        case .notDetermined:
+            if !NotificationState.heldRefusals.contains(where: { $0.id == id }) {
+                NotificationState.heldRefusals.append(.init(id: id, title: title, body: body,
+                                                            tab: tab?.rawValue))
+            }
+        default: await postRefusal(id: id, title: title, body: body, holdForQuietHours: holdForQuietHours, tab: tab)
+        }
+    }
+
+    private func postRefusal(id: String, title: String, body: String, holdForQuietHours: Bool = true,
+                             tab: AppTab?) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

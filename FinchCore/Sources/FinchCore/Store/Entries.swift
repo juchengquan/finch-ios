@@ -451,20 +451,17 @@ public enum Entries {
                 // it was stored with (#936) — a pre-#926 yen transfer stored
                 // −1000.49 / +1000.50 would be rounded to −1000 / +1001, and the
                 // two sides would then differ.
-                // A carried rebuild keeps the base figure it was stored with (#944):
-                // a leg whose currency IS the ledger base has none to re-lock (its
-                // base is its amount, rate 1 — rounding a pre-#926 yen −1000.49 to
-                // −1000 breaks I9). A TRANSFER's foreign leg whose stored base the
-                // caller supplied keeps it verbatim too: rounding a legacy yen-ledger
-                // USD leg −1562.53 to −1563 would invent a +0.47 fx leg (#7). Only
-                // transfers: other kinds' category sides are rounded by their
-                // callers, so keeping only the account side exact would unbalance
-                // them. The exact residue a sub-minor figure leaves is booked by
+                // A carried rebuild keeps the base figure it was stored with (#944,
+                // #7): a leg whose currency IS the ledger base has none to re-lock
+                // (its base is its amount, rate 1 — rounding a pre-#926 yen −1000.49
+                // to −1000 breaks I9); and a foreign leg whose stored base the caller
+                // supplied keeps it verbatim too — rounding a legacy yen-ledger USD
+                // leg −1562.53 to −1563 would invent a +0.47 fx leg. Callers that
+                // change a purchase's legs pass both sides consistently: the same
+                // stored figure, or figures rounded together when the money changes.
+                // The exact residue a sub-minor figure leaves is booked by
                 // `appendResidue`.
-                let carriedBase: Double?
-                if carriedAmounts && currency == base { carriedBase = a.amount }
-                else if carriedAmounts && kind == .transfer { carriedBase = a.amountBase }
-                else { carriedBase = nil }
+                let carriedBase: Double? = carriedAmounts ? (currency == base ? a.amount : a.amountBase) : nil
                 legs.append(ResolvedLeg(id: a.id ?? newId("p"), accountId: a.accountId, categoryId: nil,
                     amount: carriedAmounts ? a.amount : Currencies.roundToMinorUnits(a.amount, for: currency),
                     currency: currency,

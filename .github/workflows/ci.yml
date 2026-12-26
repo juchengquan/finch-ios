@@ -148,20 +148,6 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "Using simulator: $NAME"
 
-      # Parsed from JSON rather than grepped: iPad names contain parentheses.
-      - name: Pick an available iPad simulator
-        id: ipad
-        run: |
-          NAME=$(xcrun simctl list devices available \
-            | sed -E 's/^[[:space:]]+//; s/ \([0-9A-F-]{36}\).*$//' \
-            | grep '^iPad' | head -1)
-          if [ -z "$NAME" ]; then
-            echo "::error::No iPad simulator available on this runner - the regular-width tests cannot run."
-            exit 1
-          fi
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "Using iPad simulator: $NAME"
-
       - name: Cache Xcode SwiftPM checkouts
         uses: actions/cache@v4
         with:
@@ -194,73 +180,12 @@ jobs:
             -skipPackagePluginValidation -skipMacroValidation \
             COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/app-tests.log
 
-      # The split-shell tests skip below width 700, so they only really run on
-      # an iPad. test-without-building reuses /tmp/dd.
-      - name: Test the split shell on an iPad (regular width)
-        id: ipad-tests
-        run: |
-          set -o pipefail
-          # The machine stalls now and then in this step, and a tap made just after seems
-          # to be lost (#32). One sample every 5 seconds of the load, memory, disk and
-          # busiest programs, to find what stalls it. Program names only, no arguments.
-          # Programs that live only seconds get no row: if the rows add up to far less
-          # than the "CPU usage" line, suspect those.
-          top -l 0 -s 5 -n 25 -o cpu -stats pid,ppid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &
-          SAMPLER=$!
-          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
-          xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
-            -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
-            -derivedDataPath /tmp/dd -resultBundlePath /tmp/ipad-result.xcresult \
-            -only-testing:FinchAppUITests/SplitMechanicsUITests \
-            -only-testing:FinchAppUITests/SplitSelectionUITests \
-            -only-testing:FinchAppUITests/SplitSelectionHostedUITests \
-            -retry-tests-on-failure -test-iterations 3 \
-            -test-repetition-relaunch-enabled YES \
-            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/ipad-tests.log
-          if ! grep -qE "Test Case .* passed \(" /tmp/ipad-tests.log; then
-            echo "::error::No iPad test actually ran - every case skipped. This step is not providing coverage."
-            exit 1
-          fi
-
       # A retry that passes leaves the run green, which hid 8 of 18 runs' worth of
       # intermittent failures (#32). Names them on the run page; never fails the run.
       - name: List the tests that needed a retry
         if: always()
         continue-on-error: true
-        run: python3 scripts/retried-tests.py /tmp/app-tests.log /tmp/ipad-tests.log
-
-      # The iPad selection tests fail now and then for a cause nobody has seen (#32).
-      # Keeps each failure's screenshot and element tree, even when the retry passed.
-      - name: Did an iPad test fail, on any attempt?
-        id: ipad-failed
-        if: always()
-        run: |
-          # The error line too: app logging can cut a "failed" line in two.
-          if grep -qE "Test Case .* failed \(|error: -\[|Restarting after unexpected exit" /tmp/ipad-tests.log 2>/dev/null; then
-            echo "yes=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Keep the iPad result
-        if: always() && (steps.ipad-failed.outputs.yes == 'true' || steps.ipad-tests.outcome == 'failure')
-        continue-on-error: true
-        timeout-minutes: 10
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipad-result-${{ github.run_attempt }}.xcresult
-          path: /tmp/ipad-result.xcresult
-          retention-days: 30
-
-      # From every run, not only a failed one: a stall can pass without losing a tap,
-      # and a quiet run is what a stalled one is compared with.
-      - name: Keep the iPad load record
-        if: always() && steps.ipad-tests.outcome != 'skipped'
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: actions/upload-artifact@v4
-        with:
-          name: ipad-load-${{ github.run_attempt }}
-          path: /tmp/ipad-load.txt
-          retention-days: 30
+        run: python3 scripts/retried-tests.py /tmp/app-tests.log
 
       # i18n guard 2 - needs a compile. A new UI string missing from
       # extracted-keys.json is absent from the catalog and renders English.
@@ -309,19 +234,157 @@ jobs:
             -skipPackagePluginValidation -skipMacroValidation -quiet \
             COMPILER_INDEX_STORE_ENABLE=NO
 
+  # The iPad half of the suite, on a machine of its own. After the iPhone suite, on the
+  # same machine, a test here needed a retry in about 4 of 10 runs; run alone they passed
+  # 92 of 92 (#32). The split-shell tests skip below width 700, so they only really run
+  # on an iPad.
+  ipad:
+    name: iPad tests (split shell)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Date each source file by its last commit, so a warm build cache
+      # actually reuses unchanged objects.
+      - name: Restore source mtimes (enables incremental build caching)
+        run: |
+          curl -fsSL -o /tmp/git-restore-mtime \
+            https://raw.githubusercontent.com/MestreLion/git-tools/b5822d297b3ca4a3b6574e78327a464790b14937/git-restore-mtime
+          python3 /tmp/git-restore-mtime .
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+      - name: Generate the Xcode project
+        run: xcodegen generate --spec project.yml
+
+      # Parsed from JSON rather than grepped: iPad names contain parentheses.
+      - name: Pick an available iPad simulator
+        id: ipad
+        run: |
+          NAME=$(xcrun simctl list devices available \
+            | sed -E 's/^[[:space:]]+//; s/ \([0-9A-F-]{36}\).*$//' \
+            | grep '^iPad' | head -1)
+          if [ -z "$NAME" ]; then
+            echo "::error::No iPad simulator available on this runner - the regular-width tests cannot run."
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using iPad simulator: $NAME"
+
+      # Restore only: the iPhone job saves them.
+      - name: Restore Xcode SwiftPM checkouts
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/dd/SourcePackages
+          key: xcspm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            xcspm-${{ runner.os }}-
+
+      - name: Restore Xcode DerivedData (incremental compile)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/dd/Build/Intermediates.noindex
+            /tmp/dd/ModuleCache.noindex
+          key: dd-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            dd-${{ runner.os }}-
+
+      # Apart from the tests, so the compile and the new simulator don't compete.
+      - name: Build FinchApp for testing
+        run: |
+          xcodebuild build-for-testing -project FinchApp.xcodeproj -scheme FinchApp \
+            -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
+            -derivedDataPath /tmp/dd -quiet \
+            -skipPackagePluginValidation -skipMacroValidation \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Test the split shell on an iPad (regular width)
+        id: ipad-tests
+        run: |
+          set -o pipefail
+          # Run after the iPhone suite, this step ran out of memory while the new
+          # simulator was still setting itself up, and tests failed (#32). One sample
+          # every 5 seconds of the load, memory, disk and busiest programs shows whether
+          # it still does. Program names only, no arguments.
+          # Programs that live only seconds get no row: if the rows add up to far less
+          # than the "CPU usage" line, suspect those.
+          top -l 0 -s 5 -n 25 -o cpu -stats pid,ppid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &
+          SAMPLER=$!
+          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
+          xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
+            -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
+            -derivedDataPath /tmp/dd -resultBundlePath /tmp/ipad-result.xcresult \
+            -only-testing:FinchAppUITests/SplitMechanicsUITests \
+            -only-testing:FinchAppUITests/SplitSelectionUITests \
+            -only-testing:FinchAppUITests/SplitSelectionHostedUITests \
+            -retry-tests-on-failure -test-iterations 3 \
+            -test-repetition-relaunch-enabled YES \
+            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee /tmp/ipad-tests.log
+          if ! grep -qE "Test Case .* passed \(" /tmp/ipad-tests.log; then
+            echo "::error::No iPad test actually ran - every case skipped. This step is not providing coverage."
+            exit 1
+          fi
+
+      - name: List the tests that needed a retry
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/retried-tests.py /tmp/ipad-tests.log
+
+      # The iPad selection tests have failed now and then (#32).
+      # Keeps each failure's screenshot and element tree, even when the retry passed.
+      - name: Did an iPad test fail, on any attempt?
+        id: ipad-failed
+        if: always()
+        run: |
+          # The error line too: app logging can cut a "failed" line in two.
+          if grep -qE "Test Case .* failed \(|error: -\[|Restarting after unexpected exit" /tmp/ipad-tests.log 2>/dev/null; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the iPad result
+        if: always() && (steps.ipad-failed.outputs.yes == 'true' || steps.ipad-tests.outcome == 'failure')
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-result-${{ github.run_attempt }}.xcresult
+          path: /tmp/ipad-result.xcresult
+          retention-days: 30
+
+      # From every run, not only a failed one: a stall can pass without losing a tap,
+      # and a quiet run is what a stalled one is compared with.
+      - name: Keep the iPad load record
+        if: always() && steps.ipad-tests.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-load-${{ github.run_attempt }}
+          path: /tmp/ipad-load.txt
+          retention-days: 30
+
   # The REQUIRED status check. Its name is a branch-protection contract string:
   # it must always run and always report, hence `if: always()` on a cheap
   # ubuntu runner. On a PR it passes iff `guards` succeeded (or was skipped for
-  # a docs-only PR); `ios` is always skipped on PRs.
+  # a docs-only PR); `ios` and `ipad` are always skipped on PRs.
   ios-required:
     name: Apple build check
-    needs: [changes, guards, ios]
+    needs: [changes, guards, ios, ipad]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Aggregate
         run: |
-          echo "changes: ${{ needs.changes.result }}  guards: ${{ needs.guards.result }}  ios: ${{ needs.ios.result }}"
-          if [ "${{ needs.changes.result }}" = "failure" ] || [ "${{ needs.guards.result }}" = "failure" ] || [ "${{ needs.ios.result }}" = "failure" ]; then
+          echo "changes: ${{ needs.changes.result }}  guards: ${{ needs.guards.result }}  ios: ${{ needs.ios.result }}  ipad: ${{ needs.ipad.result }}"
+          if [ "${{ needs.changes.result }}" = "failure" ] || [ "${{ needs.guards.result }}" = "failure" ] || [ "${{ needs.ios.result }}" = "failure" ] || [ "${{ needs.ipad.result }}" = "failure" ]; then
             exit 1
           fi

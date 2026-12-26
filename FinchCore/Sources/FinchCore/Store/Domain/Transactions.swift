@@ -90,7 +90,11 @@ public enum Transactions {
                 // -acctBase (zero fx residue). It must be -(acctBase + usedBase),
                 // NOT acctBase + usedBase — the latter flips the sign and leaves a
                 // phantom residue (bug shared with the web; fixed in both, 2026-06-14).
-                let spBase = Currencies.roundToMinorUnits(isLast ? -(acctBase + usedBase) : -abs(sp.amount) * baseRatio * sign, for: base)
+                // Taken exactly, not rounded: the account leg keeps its stored base
+                // verbatim (#42), and rounding the remainder would leave a legacy
+                // row's sub-yen difference to be booked as a new fx leg.
+                let spBase = isLast ? Currencies.roundSum(-(acctBase + usedBase))
+                                    : Currencies.roundToMinorUnits(-abs(sp.amount) * baseRatio * sign, for: base)
                 if !isLast { usedBase += spBase }
                 legs.append(.category(Entries.CategoryLeg(categoryId: sp.categoryId, amountBase: spBase, memo: sp.description)))
             }
@@ -674,7 +678,11 @@ public enum Transactions {
         // €70 / €30 split edited to €120 reopened in dollars.
         if plainCatLegs.count >= 2 {
             let catLegs = plainCatLegs
-            let scaled = scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
+            // No money field changed: keep the stored split bases exactly (#42).
+            // Rounding them would leave a legacy yen-ledger cent to book as an fx leg.
+            let scaled: [Double] = willRelock
+                ? scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
+                : catLegs.map { $0["amount_base"] as Double }
             let typedCcy = origCurrency ?? newAcctCcy
             let typed = typedSplitCells(catLegs, typedTotal: origAmount ?? nativeAmount, typedCcy: typedCcy, base: base)
             ep.legs = .set([.account(acctLeg)] + catLegs.indices.map { i in
@@ -690,7 +698,9 @@ public enum Transactions {
 
         ep.legs = .set([
             .account(acctLeg),
-            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: Currencies.roundToMinorUnits(-amountBase, for: base),
+            // Not rounded here: a carried account leg keeps its stored base (#42), and
+            // when the money did change `resolveLegs` rounds this side anyway.
+            .category(Entries.CategoryLeg(categoryId: newCategoryId, amountBase: -amountBase,
                 memo: existingCat?["memo"], id: existingCat?["id"])),
         ])
         try Entries.rebuildEntry(db, entryId, ep)

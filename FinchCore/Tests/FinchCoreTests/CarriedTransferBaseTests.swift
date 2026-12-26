@@ -205,9 +205,9 @@ final class CarriedTransferBaseTests: XCTestCase {
         XCTAssertEqual(try auditCodes(q), [])
     }
 
-    /// Keeping a foreign leg's stored base is for transfers only. Another kind's
-    /// edit rounds both sides together: changing the category of a legacy yen-ledger
-    /// USD expense leaves two legs and invents no fx leg.
+    /// Changing the category of a legacy yen-ledger USD expense leaves its legs, base
+    /// figures included, and invents no fx leg (#42). The account base used to be
+    /// rounded while the category side stayed exact, adding a +0.47 fx leg.
     func test_changing_the_category_of_a_legacy_yen_ledger_expense_keeps_two_legs() throws {
         let q = try db()
         try q.write { db in
@@ -234,9 +234,10 @@ final class CarriedTransferBaseTests: XCTestCase {
         XCTAssertEqual(try legs(q, id).count, 2, "the premise: two legs, no fx leg")
         try apply(q, "updateTransaction", ["id": .string(id), "patch": .object(["category": .string("jpy-fun")])])
         let after = try legs(q, id)
-        XCTAssertEqual(after.map(\.account), ["jpy-usd", "category"])
-        XCTAssertEqual(after[0].base, -1563)
-        XCTAssertEqual(after[1].base, 1563)
+        XCTAssertEqual(after, [
+            StoredLeg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
+            StoredLeg(account: "category", amount: 1562.53, base: 1562.53, currency: "JPY"),
+        ])
     }
 
     func test_a_precision_clean_transfer_gets_no_sub_minor_fx_leg_on_a_date_edit() throws {

@@ -225,7 +225,8 @@ of the four original suspicions turned out to be a real defect.** Worth remember
 before filing the next one — and worth reading the comments in that file before
 extending it.
 
-**CI now runs both widths.** `ci.yml` gained an iPad destination: a second step runs
+**CI now runs both widths.** (Since 2026-12-26 the iPad half is its own job, on its own
+machine; what follows is how it started. See #32.) `ci.yml` gained an iPad destination: a second step runs
 `SplitMechanicsUITests` and `SplitSelectionUITests` (+ its hosted twin) on an iPad after
 the iPhone step. Before that, every regular-width test skipped on every CI run — green
 because it did nothing. `SplitSelectionUITests` had been in that state since it was

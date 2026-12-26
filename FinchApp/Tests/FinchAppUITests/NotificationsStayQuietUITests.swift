@@ -15,12 +15,11 @@ import XCTest
 /// before the tap, the tap opened the banner and the sheet stayed up:
 /// `TabRootMechanicsUITests.testFABOpensTheAddSheet`'s "the Add sheet would not dismiss".
 ///
-/// Only on a simulator where finch may notify, outside quiet hours. A gate run grants
-/// permission by accident, when XCTest's default interruption handler taps "Allow" on
-/// the prompt the hosted unit tests raise. So this test grants it itself, turns quiet
-/// hours off, and first REQUIRES a banner from a launch without the flag: with
-/// permission denied nothing is ever scheduled, and the check below would pass for
-/// nothing.
+/// Only on a simulator where finch may notify, outside quiet hours. No other test raises
+/// the permission prompt (`LaunchSequence.asksForNotifications`), so this one grants it
+/// itself, turns quiet hours off, and first REQUIRES a banner from a launch without the
+/// flag: with permission denied nothing is ever scheduled, and the check below would
+/// pass for nothing.
 final class NotificationsStayQuietUITests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -89,10 +88,20 @@ final class NotificationsStayQuietUITests: XCTestCase {
         app.launchArguments = ["-resetStore", "YES", "-uikitActivity", "YES"]
                               + quietHours(from: 0, to: 0)
         app.launch()
+        // The prompt on a fresh simulator, or a banner where permission was granted before.
         let allow = springboard.alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        var cameDown = false
+        _ = waitUntil(timeout: 30) {
+            cameDown = finchBanner.exists
+            return cameDown || allow.exists
+        }
+        // Again if it is still up: a slow machine can lose a tap (#32). Only ever "Allow".
+        for _ in 0..<3 where allow.exists {
+            allow.tap()
+            if allow.waitForNonExistence(timeout: 10) { break }
+        }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "app did not reach foreground")
-        guard waitUntil(timeout: 20, { finchBanner.exists }) else {
+        guard cameDown || waitUntil(timeout: 30, { finchBanner.exists }) else {
             keepScreen(named: "no finch banner without the flag")
             XCTFail("precondition not met: no finch banner came down even WITHOUT "
                     + "-disableNotifications, so this simulator would hide a banner the flag let "

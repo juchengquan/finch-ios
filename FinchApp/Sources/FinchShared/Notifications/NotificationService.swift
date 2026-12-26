@@ -92,6 +92,14 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     private let center = UNUserNotificationCenter.current()
     private weak var store: FinchStore?
     private weak var router: DeepLinkRouter?
+    /// The notification permission as it stands, and handing a request to iOS.
+    /// Replaced in tests, which must not raise the prompt (#32).
+    var permission: @MainActor () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+    var submit: @MainActor (UNNotificationRequest) async throws -> Void = {
+        try await UNUserNotificationCenter.current().add($0)
+    }
     /// True when the user denied notification permission — surfaced in Settings
     /// so the otherwise-silently-dropped alerts have an explanation + a fix.
     @Published public private(set) var authorizationDenied = false
@@ -161,7 +169,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// schedules: the planner, a refusal, a snooze.
     private func add(_ request: UNNotificationRequest) async {
         guard !Self.isSilencedForUITests else { return }
-        try? await center.add(request)
+        try? await submit(request)
     }
 
     public func requestPermissionIfNeeded() async {
@@ -193,9 +201,13 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
 
     private func performRefresh() async {
         guard let store else { return }
-        let status = await center.notificationSettings().authorizationStatus
+        let status = await permission()
         authorizationDenied = (status == .denied)
         if status == .denied { return }   // nothing to schedule; the system drops them
+        // Nor while the prompt is still up: an alert planned now would be recorded as
+        // shown without ever appearing, and the refresh after "Allow" would skip it
+        // (#38). The launch sequence refreshes once the user has answered.
+        if status == .notDetermined { return }
         // today = data-anchored (budget windows); wallToday = the real calendar
         // day (is-it-due-now). See NotificationPlanner.plan.
         let planned = NotificationPlanner.plan(
@@ -305,7 +317,7 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// `tab` is where a tap on it opens.
     public func notifyRefused(id: String, title: String, body: String, holdForQuietHours: Bool = true,
                               tab: AppTab? = nil) async {
-        guard await center.notificationSettings().authorizationStatus != .denied else { return }
+        guard await permission() != .denied else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -330,6 +342,9 @@ public final class NotificationService: NSObject, ObservableObject, UNUserNotifi
     /// asked not to hear about them. A tap opens Scheduled, where the item reads
     /// overdue and Post says why.
     func notifyAutoPostRefused(_ refused: [AutoPostRefusal]) async {
+        // Not told, so not remembered, while the prompt is still up (#38): the next run
+        // covers the same days and reports again.
+        guard await permission() != .notDetermined else { return }
         let (alerts, told) = NotificationPlanner.autoPostRefusalAlerts(
             refused, alreadyTold: NotificationState.autoPostRefusalsTold, reason: { i18nMessage($0) })
         NotificationState.autoPostRefusalsTold = told

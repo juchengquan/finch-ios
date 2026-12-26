@@ -175,7 +175,7 @@ public final class FinchStore: ObservableObject {
 
     /// True when the process is hosting XCTest (the test bundle injects the
     /// XCTestCase class). Checked once — it can't change mid-process.
-    nonisolated private static let isRunningTests = NSClassFromString("XCTestCase") != nil
+    nonisolated static let isRunningTests = NSClassFromString("XCTestCase") != nil
 
     /// The persistent live DB location (survives relaunch). Under XCTest it
     /// moves to a temp directory — the import tests swap packs into the live

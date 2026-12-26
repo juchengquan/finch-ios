@@ -146,8 +146,8 @@ enum LaunchSequence {
         }
 
         // Phase 6.2: notifications. `configure` is always wired — it only installs the
-        // delegate — but the prompt and the planner are skipped under
-        // `-disableNotifications YES`: the demo seed dates transactions at
+        // delegate — but the prompt and the planner are skipped while hosting the unit
+        // tests, and under `-disableNotifications YES`: the demo seed dates transactions at
         // `store.today`, so the planner fires a budget alert immediately and the system
         // banner covers the accessibility tree a UI test is reading. Skipping them here
         // was not the whole of it: flagged launches still scheduled alerts and a write
@@ -155,7 +155,7 @@ enum LaunchSequence {
         // flag (`isSilencedForUITests`, #899), and what an earlier launch without it left
         // behind is withdrawn here.
         NotificationService.shared.configure(store: store, router: router)
-        if !disableNotifications {
+        if asksForNotifications(disabled: disableNotifications, hostingUnitTests: FinchStore.isRunningTests) {
             await NotificationService.shared.requestPermissionIfNeeded()
             // `refresh()` plans budget/spend alerts from `store.txns` — await the
             // deferred projection or it plans from an empty list and schedules nothing.
@@ -170,6 +170,16 @@ enum LaunchSequence {
         ICloudSync.shared.start()                             // Phase 5: iCloud Drive sync
         await CloudKitSyncCoordinator.shared.start()          // Phase 8: row-level sync (scaffold; inert without an iCloud account, and while CloudKitSyncFeature.isOffered is off)
         await PendingAttachmentImporter.importPending(into: store)  // Phase 6.5: import shared receipts
+    }
+
+    /// Whether this launch asks for notification permission and plans the alerts.
+    ///
+    /// Not while hosting the unit tests: nothing there answers the prompt, so it stayed
+    /// up for the first UI test, where XCTest's own handler tapped "Allow" and, on a
+    /// slow machine, "Don't Allow" as well (#32). The one UI test that needs the
+    /// permission grants it itself (`NotificationsStayQuietUITests`).
+    static func asksForNotifications(disabled: Bool, hostingUnitTests: Bool) -> Bool {
+        !disabled && !hostingUnitTests
     }
 
     #if DEBUG

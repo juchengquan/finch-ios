@@ -81,7 +81,7 @@ final class NotificationsStayQuietUITests: XCTestCase {
     /// Launch without the flag (allowing notifications if asked) and with quiet hours
     /// off, so the launch planner schedules the over-budget alerts, and require a finch
     /// banner. In the FOREGROUND: without the flag `willPresent` shows them there, and
-    /// the planner only starts once permission is granted, so going home on a timer
+    /// the launch planner waits for the permission answer, so going home on a timer
     /// could leave before iOS had the alerts on a fresh simulator. Then wait for the
     /// banners to go, so none is still up when the flagged half starts looking.
     private func requireABannerWithoutTheFlag() {

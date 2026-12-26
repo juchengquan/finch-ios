@@ -86,8 +86,8 @@ build, not the code — so iOS-only modifiers stay shimmed in `Common/PlatformCo
 > Test on GitHub instead: `gh workflow run ci.yml --ref <branch>` runs the full Apple suite
 > on a branch. Only the **"iOS full suite" and "iPad tests" jobs both passing on the PR's
 > head commit** count (each needs its own Mac): "Apple build check" goes green even when
-> GitHub never supplied one. Until both have passed, keep the PR a draft and say it is untested. The owner lifts this by removing
-> this note.
+> GitHub never supplied one. Until both have passed, keep the PR a draft and say it is
+> untested. The owner lifts this by removing this note.
 
 - **`swift build && swift test`** = `FinchCoreTests` + the four `ParityTests`
   gates. App-level tests run via the Xcode `FinchApp` scheme.
@@ -469,9 +469,9 @@ edits go in `scripts/zh-manual.json`.
 Issues are filed, built and merged through the `relay` skills (`file-issue`, `build-issue`;
 from juchengquan/claude-osprey).
 
-- **Check:** `gh workflow run ci.yml --ref <branch>`; it passes when the "iOS full suite" and
-  "iPad tests" jobs both pass on the PR's head commit (see the note under **Test**). If GitHub has no Mac, tell the
-  owner; do not fall back to a local run.
+- **Check:** `gh workflow run ci.yml --ref <branch>`; it passes when the "iOS full suite"
+  and "iPad tests" jobs both pass on the PR's head commit (see the note under **Test**). If
+  GitHub has no Mac, tell the owner; do not fall back to a local run.
 - **Quick check:** `python3 scripts/check-sync.py && python3 scripts/uikit-strings-guard.py`
   (compiles nothing)
 - **Protected paths:** `~/_repository/finch-ios`: the owner's own working tree, edited

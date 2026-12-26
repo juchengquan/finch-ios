@@ -87,7 +87,8 @@ jobs:
             exit 1
           fi
 
-  # The full Apple-platform suite - POST-MERGE ONLY (plus workflow_dispatch).
+  # The Apple-platform suite except the iPad tests (`ipad` below) - POST-MERGE ONLY
+  # (plus workflow_dispatch).
   # Hosted macOS runners queue for minutes to hours, so gating PRs on this
   # would stall every change; scripts/ci-local.sh is the pre-merge gate.
   ios:
@@ -235,9 +236,10 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO
 
   # The iPad half of the suite, on a machine of its own. After the iPhone suite, on the
-  # same machine, a test here needed a retry in about 4 of 10 runs; run alone they passed
-  # 92 of 92 (#32). The split-shell tests skip below width 700, so they only really run
-  # on an iPad.
+  # same machine, a test here failed at least once in 12 of 30 runs checked. Repeated 12
+  # times on machines that had not run the iPhone suite, `SplitMechanicsUITests` passed
+  # 92 of 92; the `SplitSelection` tests were not repeated (#32). The split-shell tests
+  # skip below width 700, so they only really run on an iPad.
   ipad:
     name: iPad tests (split shell)
     needs: changes
@@ -265,7 +267,7 @@ jobs:
       - name: Generate the Xcode project
         run: xcodegen generate --spec project.yml
 
-      # Parsed from JSON rather than grepped: iPad names contain parentheses.
+      # Sed first: iPad names contain parentheses, which the extracted name must not.
       - name: Pick an available iPad simulator
         id: ipad
         run: |
@@ -311,10 +313,10 @@ jobs:
         id: ipad-tests
         run: |
           set -o pipefail
-          # Run after the iPhone suite, this step ran out of memory while the new
-          # simulator was still setting itself up, and tests failed (#32). One sample
-          # every 5 seconds of the load, memory, disk and busiest programs shows whether
-          # it still does. Program names only, no arguments.
+          # In the one run recorded after the iPhone suite (51891137746), this step ran
+          # out of memory while the new simulator was still setting itself up, and a test
+          # failed (#32). One sample every 5 seconds of the load, memory, disk and busiest
+          # programs shows whether it still does. Program names only, no arguments.
           # Programs that live only seconds get no row: if the rows add up to far less
           # than the "CPU usage" line, suspect those.
           top -l 0 -s 5 -n 25 -o cpu -stats pid,ppid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &

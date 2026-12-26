@@ -14,10 +14,11 @@ final class UndecidedPermissionTests: XCTestCase {
     private var livePermission: (@MainActor () async -> UNAuthorizationStatus)?
 
     override func setUp() async throws {
+        try await MidnightGuard.waitIfClose()
         // The host app's own service shares the saved records: keep it out, and let a
         // round it has already started finish.
         livePermission = NotificationService.shared.permission
-        NotificationService.shared.permission = { .denied }
+        NotificationService.shared.permission = { .notDetermined }
         await NotificationService.shared.refresh()
 
         let defaults = UserDefaults.standard
@@ -98,17 +99,40 @@ final class UndecidedPermissionTests: XCTestCase {
         XCTAssertTrue(service.authorizationDenied)
     }
 
-    /// The same for "couldn't add it automatically": told once, so not before the answer.
-    func test_aRefusedAutoPostWaitsToo() async {
+    /// "Couldn't add it automatically" is raised once: the next run covers only later days
+    /// and reports nothing. So it has to be kept for the answer, not raised again.
+    func test_aRefusedAutoPostIsKeptForTheAnswer() async {
+        let store = FinchStore()
+        let router = DeepLinkRouter()
+        service.configure(store: store, router: router)
         let refusal = AutoPostRefusal(templateId: "gym", name: "Gym", occurrence: "2026-12-01",
                                       error: I18nError("error.fx.noRate", [:], "No rate"))
         await service.notifyAutoPostRefused([refusal])
+        await service.notifyAutoPostRefused([])
+        await service.refresh()
         XCTAssertEqual(submitted, [])
-        XCTAssertEqual(NotificationState.autoPostRefusalsTold, [])
+        XCTAssertEqual(NotificationState.heldRefusals.map(\.tab), ["scheduled"])
 
         status = .authorized
-        await service.notifyAutoPostRefused([refusal])
-        XCTAssertEqual(submitted, ["refused:autoPost:gym:2026-12-01"])
-        XCTAssertEqual(NotificationState.autoPostRefusalsTold, ["gym:2026-12-01"])
+        await service.refresh()
+        await service.refresh()
+        XCTAssertEqual(submitted, ["refused:autoPost:gym:2026-12-01"], "sent once")
+        XCTAssertEqual(NotificationState.heldRefusals, [])
+    }
+
+    /// Any other refusal too (a Watch add), once per id; and "Don't Allow" drops it.
+    func test_aRefusalRaisedTwiceIsKeptOnce_andDeniedDropsIt() async {
+        let store = FinchStore()
+        let router = DeepLinkRouter()
+        service.configure(store: store, router: router)
+        for _ in 0..<2 { await service.notifyRefused(id: "watch-1", title: "Coffee", body: "Couldn't add it") }
+        XCTAssertEqual(NotificationState.heldRefusals.map(\.id), ["watch-1"])
+
+        status = .denied
+        await service.refresh()
+        status = .authorized
+        await service.refresh()
+        XCTAssertEqual(submitted, [])
+        XCTAssertEqual(NotificationState.heldRefusals, [])
     }
 }

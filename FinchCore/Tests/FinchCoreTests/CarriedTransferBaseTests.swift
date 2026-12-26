@@ -171,6 +171,9 @@ final class CarriedTransferBaseTests: XCTestCase {
     /// A legacy yen-ledger transfer with a USD side: USD −10.00 at base −1562.53,
     /// yen +1562.53. The sheet shows the USD "10.00" and the yen "1563". A note-only
     /// save keeps both, base figures included, and invents no fx leg (#7).
+    ///
+    /// Written to the unsealed row, as `storedYenApart` is: `postEntry` rounds every
+    /// figure to its currency, which would leave nothing legacy to test.
     func test_a_legacy_yen_ledger_transfer_with_a_dollar_side_survives_a_note_edit_from_the_sheet() throws {
         let q = try db()
         try q.write { db in try account(db, "jpy-usd", "jpy", "USD") }
@@ -181,16 +184,59 @@ final class CarriedTransferBaseTests: XCTestCase {
                        .account(Entries.AccountLeg(accountId: "jpy-1", amount: 1562.53, amountBase: 1562.53, exchangeRate: 1))],
                 skipRules: true))
         }
+        try q.write { db in
+            try db.execute(sql: "UPDATE entries SET sealed = 0 WHERE id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount = -10, amount_base = -1562.53, exchange_rate = 156.253 WHERE entry_id = ? AND account_id = 'jpy-usd'", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount = 1562.53, amount_base = 1562.53, exchange_rate = 1 WHERE entry_id = ? AND account_id = 'jpy-1'", arguments: [id])
+            try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [id])
+            for a in ["jpy-usd", "jpy-1"] { try Entries.recomputeAccountFromPostings(db, a) }
+        }
+        let legacy = [
+            StoredLeg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
+            StoredLeg(account: "jpy-1", amount: 1562.53, base: 1562.53, currency: "JPY"),
+        ]
+        XCTAssertEqual(try legs(q, id), legacy, "the premise: the row really is stored this way")
         try apply(q, "saveTransaction", [
             "id": .string(id), "ledgerId": .string("jpy"), "date": .string("2026-05-01"), "merchant": .string(""),
             "kind": .string("transfer"), "currency": .string("JPY"), "note": .string("rent"),
             "cells": .array([.object(["accountId": .string("jpy-usd"), "amount": .double(-10)]),
                              .object(["accountId": .string("jpy-1"), "amount": .double(1563)])])])
-        XCTAssertEqual(try legs(q, id), [
-            StoredLeg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
-            StoredLeg(account: "jpy-1", amount: 1562.53, base: 1562.53, currency: "JPY"),
-        ])
+        XCTAssertEqual(try legs(q, id), legacy)
         XCTAssertEqual(try auditCodes(q), [])
+    }
+
+    /// Keeping a foreign leg's stored base is for transfers only. Another kind's
+    /// edit rounds both sides together: changing the category of a legacy yen-ledger
+    /// USD expense leaves two legs and invents no fx leg.
+    func test_changing_the_category_of_a_legacy_yen_ledger_expense_keeps_two_legs() throws {
+        let q = try db()
+        try q.write { db in
+            try account(db, "jpy-usd", "jpy", "USD")
+            for c in ["food", "fun"] {
+                try db.execute(sql: "INSERT INTO categories (id,ledger_id,parent_id,name,kind,sort_order,created_at,updated_at) VALUES (?,?,NULL,?,'expense',0,datetime('now'),datetime('now'))",
+                               arguments: ["jpy-\(c)", "jpy", c])
+            }
+        }
+        let id = try q.write { db in
+            try Entries.postEntry(db, Entries.NewEntry(
+                ledgerId: "jpy", date: "2026-05-01", description: "Market", kind: .expense,
+                legs: [.account(Entries.AccountLeg(accountId: "jpy-usd", amount: -10, amountBase: -1562.53, exchangeRate: 156.253)),
+                       .category(Entries.CategoryLeg(categoryId: "jpy-food", amountBase: 1562.53))],
+                skipRules: true))
+        }
+        try q.write { db in
+            try db.execute(sql: "UPDATE entries SET sealed = 0 WHERE id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount = -10, amount_base = -1562.53, exchange_rate = 156.253 WHERE entry_id = ? AND account_id = 'jpy-usd'", arguments: [id])
+            try db.execute(sql: "UPDATE postings SET amount_base = 1562.53 WHERE entry_id = ? AND account_id IS NULL", arguments: [id])
+            try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [id])
+            try Entries.recomputeAccountFromPostings(db, "jpy-usd")
+        }
+        XCTAssertEqual(try legs(q, id).count, 2, "the premise: two legs, no fx leg")
+        try apply(q, "updateTransaction", ["id": .string(id), "patch": .object(["category": .string("jpy-fun")])])
+        let after = try legs(q, id)
+        XCTAssertEqual(after.map(\.account), ["jpy-usd", "category"])
+        XCTAssertEqual(after[0].base, -1563)
+        XCTAssertEqual(after[1].base, 1563)
     }
 
     func test_a_precision_clean_transfer_gets_no_sub_minor_fx_leg_on_a_date_edit() throws {

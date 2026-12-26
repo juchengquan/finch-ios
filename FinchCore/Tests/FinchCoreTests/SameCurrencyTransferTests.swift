@@ -315,6 +315,58 @@ final class SameCurrencyTransferTests: XCTestCase {
         }
     }
 
+    /// The edit sheet seeds each amount at its currency's precision: a yen leg
+    /// booked at −1000.49 shows "−1000", and +1000.50 shows "1000" too, so a
+    /// note-only save from the sheet sends whole yen back. Taken as the amounts the
+    /// transfer was booked at, the row stays exactly as it was, fx leg and all (#7).
+    func test_an_old_yen_transfer_saved_with_cents_survives_a_note_edit_from_the_sheet_unchanged() throws {
+        let q = try db()
+        let id = try storedYenApart(q, "jpy", 1000.49, 1000.5)
+        try apply(q, "saveTransaction", [
+            "id": .string(id), "ledgerId": .string("jpy"), "date": .string("2026-05-01"), "merchant": .string(""),
+            "kind": .string("transfer"), "currency": .string("JPY"), "note": .string("rent"),
+            "cells": .array([.object(["accountId": .string("jpy-1"), "amount": .double(-1000)]),
+                             .object(["accountId": .string("jpy-2"), "amount": .double(1000)])])])
+
+        XCTAssertEqual(try lastTransfer(q).amounts, [-1000.49, 1000.5])
+        let stored = try legs(q, id)
+        XCTAssertEqual(stored.count, 3, "the cent still rides as an fx leg")
+        XCTAssertEqual(stored[0], [-1000.49, -1000.49])
+        XCTAssertEqual(stored[1], [1000.5, 1000.5])
+        XCTAssertEqual(stored[2][0], -0.01, accuracy: 1e-9)
+        XCTAssertEqual(stored[2][1], -0.01, accuracy: 1e-9)
+        let note = try q.read { try String.fetchOne($0, sql: "SELECT notes FROM entries WHERE id = ?", arguments: [id]) }
+        XCTAssertEqual(note, "rent")
+        XCTAssertTrue(try Audit.run(on: q).isEmpty)
+    }
+
+    /// Changing the amount is still an edit: it is rounded as saved, and the old
+    /// cent fx leg goes.
+    func test_editing_an_amount_of_an_old_yen_transfer_from_the_sheet_repairs_it() throws {
+        let q = try db()
+        let id = try storedYenApart(q, "jpy", 1000.49, 1000.5)
+        try apply(q, "saveTransaction", [
+            "id": .string(id), "ledgerId": .string("jpy"), "date": .string("2026-05-01"), "merchant": .string(""),
+            "kind": .string("transfer"), "currency": .string("JPY"),
+            "cells": .array([.object(["accountId": .string("jpy-1"), "amount": .double(-2000)]),
+                             .object(["accountId": .string("jpy-2"), "amount": .double(2000)])])])
+        XCTAssertEqual(try lastTransfer(q).amounts, [-2000, 2000])
+        XCTAssertEqual(try legs(q, id).count, 2)
+        XCTAssertTrue(try Audit.run(on: q).isEmpty)
+    }
+
+    /// "Unchanged" is judged on what the sheet shows: the currency's precision,
+    /// rounded to even at the half (as `DecimalInput.text` seeds it).
+    func test_a_typed_amount_matches_the_booked_one_only_when_they_show_the_same() {
+        XCTAssertTrue(SaveTransaction.showsTheSame(1000, 1000.49, currency: "JPY"))
+        XCTAssertTrue(SaveTransaction.showsTheSame(-1000, -1000.49, currency: "JPY"))
+        XCTAssertTrue(SaveTransaction.showsTheSame(1000, 1000.5, currency: "JPY"))
+        XCTAssertFalse(SaveTransaction.showsTheSame(1001, 1000.5, currency: "JPY"))
+        XCTAssertFalse(SaveTransaction.showsTheSame(1000, 1000.51, currency: "JPY"))
+        XCTAssertFalse(SaveTransaction.showsTheSame(10.02, 10.01, currency: "USD"))
+        XCTAssertTrue(SaveTransaction.showsTheSame(10.01, 10.01, currency: "USD"))
+    }
+
     func test_an_older_transfer_stored_apart_does_not_block_a_change_of_its_ledgers_base_currency() throws {
         for (ledger, out, into, newBase, rate) in [("usd", 10.0, 10.01, "EUR", 1.1), ("dinar", 1.234, 1.23, "USD", 0)] {
             let q = try db()

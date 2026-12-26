@@ -283,6 +283,14 @@ enum SaveTransaction {
         }
     }
 
+    /// Whether `typed` is `stored` as the edit sheet shows it: both formatted to
+    /// the currency's minor units the way `DecimalInput.text` seeds a field.
+    /// Half-way values round to the even figure ("%.0f" of 1000.5 is "1000").
+    static func showsTheSame(_ typed: Double, _ stored: Double, currency: String) -> Bool {
+        let format = "%.\(Currencies.minorUnits(for: currency))f"
+        return String(format: format, abs(typed)) == String(format: format, abs(stored))
+    }
+
     /// Build one entry's legs: a payment leg per card in `row`, plus the
     /// balancing category legs derived from that row's cells.
     ///
@@ -309,17 +317,20 @@ enum SaveTransaction {
             try String.fetchOne(db, sql: "SELECT date FROM entries WHERE id = ?", arguments: [$0])
         }
         //
+        // "The same amounts" means: as the sheet shows them. It seeds each amount at
+        // its currency's precision (a yen leg booked at −1000.49 shows "−1000", and
+        // +1000.50 shows "1000" too), so a legacy off-precision transfer sent back
+        // untouched arrives as whole yen (#7). Comparing the stored amount with the
+        // rounded typed one within half a minor unit would miss +1000.50 against
+        // 1000, which is exactly half; `keepsValuation` compares what is shown.
+        //
         // Except one booked at 1:1 by pre-#820 code (`FallbackFxRates`): those values
         // are the mistake, and saving it again is how the 1:1 review says to correct it.
         let keepsValuation = try kind == .transfer && priorDate == date && oldLegs.count == row.count
             && row.allSatisfy { cell in
-                // Same amount once the typed one is rounded as it would be stored,
-                // in the card's currency (#926).
                 oldLegs.contains { leg in
-                    let ccy: String = leg["currency"]
-                    return (leg["account_id"] as String?) == cell.id
-                        && abs((leg["amount"] as Double) - Currencies.roundToMinorUnits(cell.amount, for: ccy))
-                            < Currencies.halfMinorUnit(for: ccy)
+                    (leg["account_id"] as String?) == cell.id
+                        && Self.showsTheSame(cell.amount, leg["amount"] as Double, currency: leg["currency"] as String)
                 }
             }
             && !(priorEntryId.map { try FallbackFxRates.isBookedAtOneToOne(db, entryId: $0) } ?? false)
@@ -341,18 +352,26 @@ enum SaveTransaction {
             // typed 100 — a different transfer than the one described, balancing
             // through the FX residue so nothing downstream would flag it.
             let cellCcy = kind == .transfer ? acctCcy : purchaseCcy
-            // Stored in the card's currency, to its own precision (#926).
-            let native = Currencies.roundToMinorUnits(try Entries.convertToBase(db, amount, cellCcy, acctCcy, date).amountBase,
+            // Match by account (Decision 29): an unchanged card keeps its posting,
+            // its memo and its reconcile mark. A changed card is a NEW posting, so
+            // the mark goes with the old one — no extra rule needed.
+            let prior = oldLegs.first { ($0["account_id"] as String?) == accountId }
+            // Stored in the card's currency, to its own precision (#926), unless the
+            // transfer is kept as booked (#7): then the stored amount stands, cents
+            // and all, and `rebuildEntry` carries it through untouched.
+            let booked: Double? = keepsValuation ? prior?["amount"] : nil
+            let native: Double
+            if let booked {
+                native = booked
+            } else {
+                native = Currencies.roundToMinorUnits(try Entries.convertToBase(db, amount, cellCcy, acctCcy, date).amountBase,
                                                       for: acctCcy)
+            }
             // A transfer's legs are left for `Entries.resolveLegs` to value in base:
             // it runs this same conversion, and when one side has no rate it values
             // that side from the other instead of refusing the transfer.
             let conv = kind == .transfer ? nil : try Entries.convertToBase(db, amount, cellCcy, base, date)
 
-            // Match by account (Decision 29): an unchanged card keeps its posting,
-            // its memo and its reconcile mark. A changed card is a NEW posting, so
-            // the mark goes with the old one — no extra rule needed.
-            let prior = oldLegs.first { ($0["account_id"] as String?) == accountId }
             // The mark ALSO drops when the amount changes (Decision 30): a tick
             // asserts "I checked this against my statement", and clearedBalance is
             // just the sum of ticked legs, so keeping it across an amount change

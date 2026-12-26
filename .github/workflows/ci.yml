@@ -200,6 +200,14 @@ jobs:
         id: ipad-tests
         run: |
           set -o pipefail
+          # The machine stalls now and then in this step, and a tap made just after seems
+          # to be lost (#32). One sample every 5 seconds of the load, memory, disk and
+          # busiest programs, to find what stalls it. Program names only, no arguments.
+          # Programs that live only seconds get no row: if the rows add up to far less
+          # than the "CPU usage" line, suspect those.
+          top -l 0 -s 5 -n 25 -o cpu -stats pid,ppid,command,cpu,mem,state > /tmp/ipad-load.txt 2>&1 &
+          SAMPLER=$!
+          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
           xcodebuild test-without-building -project FinchApp.xcodeproj -scheme FinchApp \
             -destination "platform=iOS Simulator,name=${{ steps.ipad.outputs.name }}" \
             -derivedDataPath /tmp/dd -resultBundlePath /tmp/ipad-result.xcresult \
@@ -240,6 +248,18 @@ jobs:
         with:
           name: ipad-result-${{ github.run_attempt }}.xcresult
           path: /tmp/ipad-result.xcresult
+          retention-days: 30
+
+      # From every run, not only a failed one: a stall can pass without losing a tap,
+      # and a quiet run is what a stalled one is compared with.
+      - name: Keep the iPad load record
+        if: always() && steps.ipad-tests.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-load-${{ github.run_attempt }}
+          path: /tmp/ipad-load.txt
           retention-days: 30
 
       # i18n guard 2 - needs a compile. A new UI string missing from

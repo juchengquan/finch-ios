@@ -168,6 +168,31 @@ final class CarriedTransferBaseTests: XCTestCase {
         XCTAssertEqual(try auditCodes(q), [])
     }
 
+    /// A legacy yen-ledger transfer with a USD side: USD −10.00 at base −1562.53,
+    /// yen +1562.53. The sheet shows the USD "10.00" and the yen "1563". A note-only
+    /// save keeps both, base figures included, and invents no fx leg (#7).
+    func test_a_legacy_yen_ledger_transfer_with_a_dollar_side_survives_a_note_edit_from_the_sheet() throws {
+        let q = try db()
+        try q.write { db in try account(db, "jpy-usd", "jpy", "USD") }
+        let id = try q.write { db in
+            try Entries.postEntry(db, Entries.NewEntry(
+                ledgerId: "jpy", date: "2026-05-01", description: "Transfer", kind: .transfer,
+                legs: [.account(Entries.AccountLeg(accountId: "jpy-usd", amount: -10, amountBase: -1562.53, exchangeRate: 156.253)),
+                       .account(Entries.AccountLeg(accountId: "jpy-1", amount: 1562.53, amountBase: 1562.53, exchangeRate: 1))],
+                skipRules: true))
+        }
+        try apply(q, "saveTransaction", [
+            "id": .string(id), "ledgerId": .string("jpy"), "date": .string("2026-05-01"), "merchant": .string(""),
+            "kind": .string("transfer"), "currency": .string("JPY"), "note": .string("rent"),
+            "cells": .array([.object(["accountId": .string("jpy-usd"), "amount": .double(-10)]),
+                             .object(["accountId": .string("jpy-1"), "amount": .double(1563)])])])
+        XCTAssertEqual(try legs(q, id), [
+            StoredLeg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
+            StoredLeg(account: "jpy-1", amount: 1562.53, base: 1562.53, currency: "JPY"),
+        ])
+        XCTAssertEqual(try auditCodes(q), [])
+    }
+
     func test_a_precision_clean_transfer_gets_no_sub_minor_fx_leg_on_a_date_edit() throws {
         let q = try db()
         try transfer(q, "usd", 10)

@@ -451,15 +451,18 @@ public enum Entries {
                 // it was stored with (#936) — a pre-#926 yen transfer stored
                 // −1000.49 / +1000.50 would be rounded to −1000 / +1001, and the
                 // two sides would then differ.
+                // A carried rebuild keeps the base figure it was stored with (#944):
+                // a leg whose currency IS the ledger base has none to re-lock (its
+                // base is its amount, rate 1 — rounding a pre-#926 yen −1000.49 to
+                // −1000 breaks I9); and a foreign leg whose stored base the caller
+                // supplied keeps it verbatim too — rounding a legacy yen-ledger USD
+                // leg −1562.53 to −1563 would invent a +0.47 fx leg (#7). The exact
+                // residue a sub-minor figure leaves is booked by `appendResidue`.
+                let carriedBase: Double? = carriedAmounts ? (currency == base ? a.amount : a.amountBase) : nil
                 legs.append(ResolvedLeg(id: a.id ?? newId("p"), accountId: a.accountId, categoryId: nil,
                     amount: carriedAmounts ? a.amount : Currencies.roundToMinorUnits(a.amount, for: currency),
                     currency: currency,
-                    // A carried leg whose currency IS the ledger base has no conversion to
-                    // re-lock: its base figure is its amount, rate 1. Rounding it to the
-                    // base's precision would turn a pre-#926 yen figure (−1000.49) into
-                    // −1000 while the amount stays −1000.49, breaking I9 (#944). The exact
-                    // residue this leaves is booked by `appendResidue` below.
-                    amountBase: carriedAmounts && currency == base ? a.amount : Currencies.roundToMinorUnits(amountBase!, for: base),
+                    amountBase: carriedBase ?? Currencies.roundToMinorUnits(amountBase!, for: base),
                     exchangeRate: carriedAmounts && currency == base ? 1 : rate!, memo: a.memo,
                     origAmount: a.origAmount.map { Currencies.roundToMinorUnits($0, for: a.origCurrency ?? currency) },
                     origCurrency: a.origCurrency, clearedAt: a.clearedAt))

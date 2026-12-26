@@ -283,12 +283,45 @@ enum SaveTransaction {
         }
     }
 
-    /// Whether `typed` is `stored` as the edit sheet shows it: both formatted to
-    /// the currency's minor units the way `DecimalInput.text` seeds a field.
-    /// Half-way values round to the even figure ("%.0f" of 1000.5 is "1000").
+    /// Whether `typed` is `stored` as the edit sheet shows it: the same sign, and
+    /// the same magnitude formatted to the currency's minor units the way
+    /// `DecimalInput.text` seeds a field. Half-way values round to the even figure
+    /// ("%.0f" of 1000.5 is "1000"). The sign must match: a reversed transfer is a
+    /// change, not the booked amount.
     static func showsTheSame(_ typed: Double, _ stored: Double, currency: String) -> Bool {
+        guard (typed < 0) == (stored < 0) else { return false }
         let format = "%.\(Currencies.minorUnits(for: currency))f"
         return String(format: format, abs(typed)) == String(format: format, abs(stored))
+    }
+
+    /// Whether every cell is the figure the edit sheet shows for the transfer it
+    /// was booked as.
+    ///
+    /// In one currency the sheet has ONE amount field, seeded from the outgoing
+    /// leg, and sends that same figure for both sides. A stored −1001.49 /
+    /// +1001.50 shows "1001", though the incoming leg alone formats to "1002"
+    /// (half to even), so such a pair is judged on its outgoing leg. A transfer
+    /// between two currencies has a field per side, each judged on its own leg.
+    static func showsBookedAmounts(_ row: [(id: String, amount: Double)], oldLegs: [Row]) -> Bool {
+        guard oldLegs.count == row.count,
+              row.allSatisfy({ cell in oldLegs.contains { ($0["account_id"] as String?) == cell.id } })
+        else { return false }
+        func stored(_ cell: (id: String, amount: Double)) -> Row? {
+            oldLegs.first { ($0["account_id"] as String?) == cell.id }
+        }
+        let currencies = oldLegs.map { $0["currency"] as String }
+        let oneCurrency = currencies.count == 2 && currencies[0] == currencies[1]
+        if oneCurrency,
+           let out = row.first(where: { $0.amount < 0 }),
+           let into = row.first(where: { $0.amount > 0 }),
+           row.filter({ $0.amount < 0 }).count == 1, row.filter({ $0.amount > 0 }).count == 1,
+           into.amount == -out.amount, let leg = stored(out) {
+            return showsTheSame(out.amount, leg["amount"] as Double, currency: leg["currency"] as String)
+        }
+        return row.allSatisfy { cell in
+            guard let leg = stored(cell) else { return false }
+            return showsTheSame(cell.amount, leg["amount"] as Double, currency: leg["currency"] as String)
+        }
     }
 
     /// Build one entry's legs: a payment leg per card in `row`, plus the
@@ -318,21 +351,17 @@ enum SaveTransaction {
         }
         //
         // "The same amounts" means: as the sheet shows them. It seeds each amount at
-        // its currency's precision (a yen leg booked at −1000.49 shows "−1000", and
-        // +1000.50 shows "1000" too), so a legacy off-precision transfer sent back
-        // untouched arrives as whole yen (#7). Comparing the stored amount with the
-        // rounded typed one within half a minor unit would miss +1000.50 against
-        // 1000, which is exactly half; `keepsValuation` compares what is shown.
+        // its currency's precision without the sign (the sign is added on save),
+        // so a yen leg booked at −1000.49 shows "1000" and +1000.50 shows "1000"
+        // too, and a legacy off-precision transfer sent back untouched arrives as
+        // whole yen (#7). Comparing the stored amount with the rounded typed one
+        // within half a minor unit would miss +1000.50 against 1000, which is
+        // exactly half; `showsBookedAmounts` compares what is shown.
         //
         // Except one booked at 1:1 by pre-#820 code (`FallbackFxRates`): those values
         // are the mistake, and saving it again is how the 1:1 review says to correct it.
-        let keepsValuation = try kind == .transfer && priorDate == date && oldLegs.count == row.count
-            && row.allSatisfy { cell in
-                oldLegs.contains { leg in
-                    (leg["account_id"] as String?) == cell.id
-                        && Self.showsTheSame(cell.amount, leg["amount"] as Double, currency: leg["currency"] as String)
-                }
-            }
+        let keepsValuation = try kind == .transfer && priorDate == date
+            && Self.showsBookedAmounts(row, oldLegs: oldLegs)
             && !(priorEntryId.map { try FallbackFxRates.isBookedAtOneToOne(db, entryId: $0) } ?? false)
 
         var legs: [Entries.Leg] = []

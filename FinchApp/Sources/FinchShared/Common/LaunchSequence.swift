@@ -146,8 +146,8 @@ enum LaunchSequence {
         }
 
         // Phase 6.2: notifications. `configure` is always wired — it only installs the
-        // delegate — but the prompt and the planner are skipped under
-        // `-disableNotifications YES`: the demo seed dates transactions at
+        // delegate — but the prompt and the planner are skipped while hosting the unit
+        // tests, and under `-disableNotifications YES`: the demo seed dates transactions at
         // `store.today`, so the planner fires a budget alert immediately and the system
         // banner covers the accessibility tree a UI test is reading. Skipping them here
         // was not the whole of it: flagged launches still scheduled alerts and a write

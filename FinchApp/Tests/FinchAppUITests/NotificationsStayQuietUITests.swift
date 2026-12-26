@@ -96,9 +96,17 @@ final class NotificationsStayQuietUITests: XCTestCase {
             return cameDown || allow.exists
         }
         // Again if it is still up: a slow machine can lose a tap (#32). Only ever "Allow".
-        for _ in 0..<3 where allow.exists {
-            allow.tap()
-            if allow.waitForNonExistence(timeout: 10) { break }
+        if allow.exists {
+            for _ in 0..<3 where allow.exists {
+                allow.tap()
+                if allow.waitForNonExistence(timeout: 10) { break }
+            }
+            // Launch again. Budget periods closing at launch plan the alerts while the
+            // prompt is still up, which records them as shown, so none would come now.
+            // `-resetStore` seeds new budgets, whose alerts are planned with permission.
+            cameDown = false
+            app.terminate()
+            app.launch()
         }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "app did not reach foreground")
         guard cameDown || waitUntil(timeout: 30, { finchBanner.exists }) else {
@@ -110,7 +118,7 @@ final class NotificationsStayQuietUITests: XCTestCase {
         }
         // Two alerts, which can arrive one after the other.
         for _ in 0..<2 {
-            XCTAssertTrue(waitUntil(timeout: 20) { !finchBanner.exists },
+            XCTAssertTrue(waitUntil(timeout: 45) { !finchBanner.exists },
                           "the precondition's finch banner never went away")
             Thread.sleep(forTimeInterval: 2)
         }

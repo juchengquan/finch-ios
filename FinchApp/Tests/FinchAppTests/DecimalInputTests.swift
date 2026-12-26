@@ -2,6 +2,14 @@ import XCTest
 @testable import FinchApp
 
 final class DecimalInputTests: XCTestCase {
+    /// A field is seeded at the currency's precision, half to even: what the edit
+    /// sheet shows for a legacy off-precision yen transfer (#7).
+    func test_text_seeds_a_whole_currency_amount_rounded_to_even() {
+        XCTAssertEqual(DecimalInput.text(1000.49, currency: "JPY"), "1000")
+        XCTAssertEqual(DecimalInput.text(1000.5, currency: "JPY"), "1000")
+        XCTAssertEqual(DecimalInput.text(10.5, currency: "USD"), "10.50")
+    }
+
     // MARK: filter — decimal
     func test_keeps_plain_decimal() {
         XCTAssertEqual(DecimalInput.filter("12.34", allowsDecimal: true), "12.34")

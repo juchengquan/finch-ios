@@ -61,6 +61,26 @@ final class LegacyForeignExpenseTests: XCTestCase {
         return id
     }
 
+    /// The same row split across two categories: USD −10 at base −1562.53,
+    /// +1000.53 and +562.
+    private func legacySplitExpense(_ q: DatabaseQueue) throws -> String {
+        let id = try legacyExpense(q)
+        try q.write { db in
+            try db.execute(sql: "UPDATE entries SET sealed = 0 WHERE id = ?", arguments: [id])
+            guard let cat = try String.fetchOne(db, sql: "SELECT id FROM postings WHERE entry_id = ? AND account_id IS NULL", arguments: [id]) else { return }
+            try db.execute(sql: "UPDATE postings SET amount = 1000.53, amount_base = 1000.53 WHERE id = ?", arguments: [cat])
+            try db.execute(sql: "INSERT INTO postings (id,entry_id,account_id,category_id,amount,currency,amount_base,exchange_rate,sort_order) VALUES (?,?,NULL,?,?,?,?,1,2)",
+                           arguments: ["\(id)-split2", id, "jpy-fun", 562.0, "JPY", 562.0])
+            try db.execute(sql: "UPDATE entries SET sealed = 1 WHERE id = ?", arguments: [id])
+        }
+        XCTAssertEqual(try legs(q, id), [
+            Leg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
+            Leg(account: "category", amount: 1000.53, base: 1000.53, currency: "JPY"),
+            Leg(account: "category", amount: 562, base: 562, currency: "JPY"),
+        ], "the premise: the split really is stored this way")
+        return id
+    }
+
     private func legs(_ q: DatabaseQueue, _ entryId: String) throws -> [Leg] {
         try q.read { db in
             try Row.fetchAll(db, sql: "SELECT account_id, amount, amount_base, currency FROM postings WHERE entry_id = ? ORDER BY sort_order",
@@ -107,6 +127,37 @@ final class LegacyForeignExpenseTests: XCTestCase {
         try Apply.apply(dbQueue: q, action: "setTransactionSplits", args: Args([
             "id": .string(id), "splits": .array([])]))
         XCTAssertEqual(try legs(q, id), legacy)
+        XCTAssertNil(try category(q, id), "no category left")
+        XCTAssertTrue(try Audit.run(on: q).isEmpty)
+    }
+
+    /// Splitting the legacy row: the account base stays exact and the last category
+    /// leg takes the exact remainder, so no fx leg is invented (#42).
+    func test_splittingTheLegacyRow_keepsTheAccountBaseAndTakesTheExactRemainder() throws {
+        let q = try db()
+        let id = try legacyExpense(q)
+        try Apply.apply(dbQueue: q, action: "setTransactionSplits", args: Args([
+            "id": .string(id), "splits": .array([
+                .object(["categoryId": .string("jpy-food"), "amount": .double(1000)]),
+                .object(["categoryId": .string("jpy-fun"), "amount": .double(563)]),
+            ])]))
+        XCTAssertEqual(try legs(q, id), [
+            Leg(account: "jpy-usd", amount: -10, base: -1562.53, currency: "USD"),
+            Leg(account: "category", amount: 1000, base: 1000, currency: "JPY"),
+            Leg(account: "category", amount: 562.53, base: 562.53, currency: "JPY"),
+        ])
+        XCTAssertTrue(try Audit.run(on: q).isEmpty)
+    }
+
+    /// A category patch on a split is ignored, and the stored split legs keep their
+    /// base figures even when the row is a legacy one (#42).
+    func test_categoryPatchOnALegacySplit_keepsTheStoredLegsAndAddsNoFxLeg() throws {
+        let q = try db()
+        let id = try legacySplitExpense(q)
+        let before = try legs(q, id)
+        try Apply.apply(dbQueue: q, action: "updateTransaction", args: Args([
+            "id": .string(id), "patch": .object(["category": .string("jpy-fun")])]))
+        XCTAssertEqual(try legs(q, id), before)
         XCTAssertTrue(try Audit.run(on: q).isEmpty)
     }
 }

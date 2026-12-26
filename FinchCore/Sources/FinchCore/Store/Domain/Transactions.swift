@@ -90,7 +90,11 @@ public enum Transactions {
                 // -acctBase (zero fx residue). It must be -(acctBase + usedBase),
                 // NOT acctBase + usedBase — the latter flips the sign and leaves a
                 // phantom residue (bug shared with the web; fixed in both, 2026-06-14).
-                let spBase = Currencies.roundToMinorUnits(isLast ? -(acctBase + usedBase) : -abs(sp.amount) * baseRatio * sign, for: base)
+                // Taken exactly, not rounded: the account leg keeps its stored base
+                // verbatim (#42), and rounding the remainder would leave a legacy
+                // row's sub-yen difference to be booked as a new fx leg.
+                let spBase = isLast ? Currencies.roundSum(-(acctBase + usedBase))
+                                    : Currencies.roundToMinorUnits(-abs(sp.amount) * baseRatio * sign, for: base)
                 if !isLast { usedBase += spBase }
                 legs.append(.category(Entries.CategoryLeg(categoryId: sp.categoryId, amountBase: spBase, memo: sp.description)))
             }
@@ -674,9 +678,8 @@ public enum Transactions {
         // €70 / €30 split edited to €120 reopened in dollars.
         if plainCatLegs.count >= 2 {
             let catLegs = plainCatLegs
-            // One side is not re-locked on its own (#42): without a money patch the
-            // carried legs keep their stored base figures verbatim (rounding them
-            // would leave a legacy yen-ledger cent to book as an fx leg).
+            // No money field changed: keep the stored split bases exactly (#42).
+            // Rounding them would leave a legacy yen-ledger cent to book as an fx leg.
             let scaled: [Double] = willRelock
                 ? scaleSplitLegs(catLegs.map { $0["amount_base"] as Double }, -amountBase, currency: base)
                 : catLegs.map { $0["amount_base"] as Double }
